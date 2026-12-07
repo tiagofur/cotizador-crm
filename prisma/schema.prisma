@@ -59,6 +59,8 @@ model Furniture {
   appliesCountertop Boolean  @default(false)
   countertopWidthM  Float    @default(0)
   order             Int      @default(0)
+  /// false = retirado del catálogo (ya no se ofrece al cotizar; los documentos viejos conservan su copia)
+  active            Boolean  @default(true)
   pieces            Piece[]
   hardwareItems     FurnitureHardware[]
   quotationItems    QuotationItem[]
@@ -123,6 +125,12 @@ model Settings {
   deliveryDaysMaquila   Int     @default(7)
   // Portal: pasadas de sierra promedio por tablero para pre-cotizar solicitudes sin despiece
   avgCutsPerSheet       Float   @default(25)
+  // Parámetros del optimizador de corte (pestaña Optimización)
+  sawKerfMm             Float   @default(4)
+  trimMarginMm          Float   @default(10)
+  edgeBandThicknessMm   Float   @default(1)
+  minRemnantWidthMm     Float   @default(400)
+  minRemnantLengthMm    Float   @default(600)
 }
 
 // Perfil de acabado: define qué materiales usa el cuerpo y los frentes.
@@ -158,11 +166,13 @@ model Client {
   interactions   Interaction[]
   /// Cuenta del portal del cliente (1:1; solo para clientes con acceso al portal)
   portalUser     User?
+  /// Clientes finales de un distribuidor (nunca se mezclan con los clientes de la fábrica)
+  endCustomers   EndCustomer[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 }
 
-// Usuarios de la app interna (ADMIN | TIENDA) y del portal (CLIENTE). Mono-empresa: sin tenant.
+// Usuarios de la app interna (ADMIN | TIENDA) y del portal (CLIENTE | DISTRIBUIDOR). Mono-empresa: sin tenant.
 model User {
   id           String   @id @default(cuid())
   /// Login interno; opcional para cuentas CLIENTE (login por teléfono)
@@ -171,13 +181,37 @@ model User {
   phone        String?  @unique
   name         String
   passwordHash String
-  role         String   @default("TIENDA") // ADMIN | TIENDA | CLIENTE
+  role         String   @default("TIENDA") // ADMIN | TIENDA | CLIENTE | DISTRIBUIDOR
   active       Boolean  @default(true)
-  /// Solo CLIENTE: vínculo 1:1 con la ficha CRM; sus cotizaciones se filtran por clientId
+  /// Contraseña temporal asignada por la tienda: el portal exige cambiarla al entrar
+  mustChangePassword Boolean @default(false)
+  /// Solo CLIENTE y DISTRIBUIDOR: vínculo 1:1 con la ficha CRM; sus documentos se filtran por clientId
   clientId     String?  @unique
   client       Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+// Cliente final del distribuidor. Pertenece a la ficha CRM del distribuidor (kind DISTRIBUIDOR)
+// y es la única vía por la que entra a la fábrica: no aparece en el CRM, reportes ni alertas.
+model EndCustomer {
+  id            String      @id @default(cuid())
+  distributorId String
+  distributor   Client      @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+  name          String
+  company       String?
+  phone         String?
+  email         String?
+  address       String?
+  city          String?
+  notes         String?
+  /// false = archivado (ya no aparece para cotizar, pero conserva su historial)
+  active        Boolean     @default(true)
+  quotations    Quotation[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([distributorId])
 }
 
 model Interaction {
@@ -196,7 +230,7 @@ model Quotation {
   folio                String     @unique
   /// Tipo de documento: MUEBLE (cocina armada) | MAQUILA (servicio a carpinteros)
   kind                 String     @default("MUEBLE")
-  /// Origen: TIENDA (app interna) | PORTAL (solicitud del cliente)
+  /// Origen: TIENDA (app interna) | PORTAL (solicitud del cliente) | DISTRIBUIDOR (proyecto de su portal)
   source               String     @default("TIENDA")
   clientId             String?
   client               Client?    @relation(fields: [clientId], references: [id])
@@ -246,11 +280,54 @@ model Quotation {
   servicesTotal        Float      @default(0)
   /// Fecha estimada de entrega (default por tipo: 7 días maquila / 30 cocinas; editable por documento)
   estimatedDeliveryAt  DateTime?
+  // ----- Proyecto de distribuidor (solo source DISTRIBUIDOR; clientId es el distribuidor) -----
+  /// Cliente final del distribuidor (el nombre/contacto del documento va en clientName/Phone/Email)
+  endCustomerId    String?
+  endCustomer      EndCustomer? @relation(fields: [endCustomerId], references: [id], onDelete: SetNull)
+  /// Ajuste del distribuidor sobre el precio de lista para su cliente (0.10 = +10 %)
+  customerMarkup   Float      @default(0)
+  /// Precio a cliente final = lista × (1 + ajuste): subtotal sin IVA, IVA y total
+  customerSubtotal Float?
+  customerIva      Float?
+  customerTotal    Float?
+  /// Hitos del proyecto: envío al cliente final, venta registrada, rechazo de fábrica, instalación
+  sentAt           DateTime?
+  submittedAt      DateTime?
+  rejectedAt       DateTime?
+  rejectReason     String?
+  cancelReason     String?
+  installedAt      DateTime?
   items                QuotationItem[]
   maquilaLines         MaquilaLine[]
   maquilaPieces        MaquilaPiece[]
+  cutPlans             CutPlan[]
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
+}
+
+// Plan de corte optimizado (guillotina) de un documento: hojas, layout,
+// pasadas de sierra y retazos. Se versiona por documento; APLICADO alimenta
+// precios y cantidades reales. planJson es un CutPlanResult de src/lib/optimizer.ts
+model CutPlan {
+  id           String    @id @default(cuid())
+  quotationId  String
+  quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  version      Int
+  /// BORRADOR | APLICADO (un solo APLICADO por documento)
+  status       String    @default("BORRADOR")
+  /// CutPlanConfig serializado (kerf, refilado, canto, rotación, retazos)
+  configJson   String
+  /// CutPlanResult serializado (hojas con piezas, cortes, retazos y stats)
+  planJson     String
+  /// Hash del despiece de entrada; si difiere del vivo, el plan está obsoleto
+  fingerprint  String
+  sheetsTotal  Int       @default(0)
+  passesTotal  Int       @default(0)
+  wastePercent Float     @default(0)
+  appliedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([quotationId, version])
 }
 
 // Bitácora de revisiones: snapshot del estado anterior al editar un pedido

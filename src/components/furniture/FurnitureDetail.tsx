@@ -18,7 +18,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { FurnitureImage } from './FurnitureImage';
-import { Check, Layers, Pencil, Ruler, StickyNote, Trash2, Wrench } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Layers, Pencil, Ruler, StickyNote, Trash2, Wrench } from 'lucide-react';
 
 function Mark({ on, label }: { on: boolean; label: string }) {
   if (on) {
@@ -52,11 +52,16 @@ export function FurnitureDetail({
   furniture,
   onEdit,
   onDelete,
+  onToggleActive,
+  toggleBusy = false,
   onClose,
 }: {
   furniture: FurnitureDTO;
   onEdit: () => void;
   onDelete: () => void;
+  /** Retirar del catálogo o reactivar, según el estado actual */
+  onToggleActive?: () => void;
+  toggleBusy?: boolean;
   onClose: () => void;
 }) {
   const catalog = useAppStore((s) => s.catalog);
@@ -106,12 +111,23 @@ export function FurnitureDetail({
               <Badge variant="outline" className="text-[11px] text-stone-500">
                 {furniture.category}
               </Badge>
+              {!furniture.active && (
+                <Badge variant="outline" className="border-stone-300 bg-stone-100 text-[11px] text-stone-600">
+                  Retirado del catálogo
+                </Badge>
+              )}
             </div>
             <h3 className="text-xl font-bold leading-snug text-stone-900">{furniture.name}</h3>
             <p className="flex items-center gap-1.5 text-sm text-stone-500">
               <Ruler className="h-4 w-4 shrink-0" aria-hidden />
               {dims(furniture.width, furniture.height, furniture.depth)}
             </p>
+            {!furniture.active && (
+              <p className="rounded-md bg-stone-50 p-2 text-sm text-stone-600">
+                No se ofrece al cotizar ni aparece en el portal de distribuidores. Las cotizaciones que ya lo traen lo
+                conservan; puedes reactivarlo cuando vuelvas a fabricarlo.
+              </p>
+            )}
             {furniture.notes && (
               <p className="flex items-start gap-1.5 rounded-md bg-stone-50 p-2 text-sm text-stone-600">
                 <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
@@ -315,6 +331,21 @@ export function FurnitureDetail({
           <Pencil className="h-4 w-4" aria-hidden />
           Editar
         </Button>
+        {onToggleActive && (
+          <Button type="button" variant="outline" onClick={onToggleActive} disabled={toggleBusy}>
+            {furniture.active ? (
+              <>
+                <Archive className="h-4 w-4" aria-hidden />
+                Retirar del catálogo
+              </>
+            ) : (
+              <>
+                <ArchiveRestore className="h-4 w-4" aria-hidden />
+                Reactivar en el catálogo
+              </>
+            )}
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"

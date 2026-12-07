@@ -1,5 +1,7 @@
 /* Tipos compartidos entre cliente y servidor (DTOs serializables por JSON) */
 
+import type { CutPlanConfig, CutPlanResult } from './optimizer';
+
 /** Identificador de acabado: 'BLANCO'/'MADERADO' históricos o id de FinishProfile */
 export type Finish = string;
 
@@ -18,22 +20,27 @@ export interface FinishProfileDTO {
 
 export type QuotationStatus =
   | 'SOLICITUD' | 'BORRADOR' | 'ENVIADA' | 'ACEPTADA' | 'RECHAZADA' // cotización (SOLICITUD = pre-cotización del portal)
+  | 'POR_APROBAR' // venta de distribuidor recibida en la fábrica: pendiente de revisión
   | 'PRODUCCION' | 'TERMINADO' | 'ENTREGADA' // pedido (cocina y maquila comparten ciclo)
   | 'CANCELADA'; // ambos
 
 /** Tipo de documento: cocina armada (MUEBLE) o servicio de maquila a carpinteros (MAQUILA) */
 export type QuotationKind = 'MUEBLE' | 'MAQUILA';
 
+/** Origen del documento: app interna, solicitud del cliente o proyecto del portal de distribuidores */
+export type QuotationSource = 'TIENDA' | 'PORTAL' | 'DISTRIBUIDOR';
+
 /* ---------- Usuarios y roles (mono-empresa) ---------- */
 
-export type UserRole = 'ADMIN' | 'TIENDA' | 'CLIENTE';
+export type UserRole = 'ADMIN' | 'TIENDA' | 'CLIENTE' | 'DISTRIBUIDOR';
 
-export const USER_ROLES: UserRole[] = ['ADMIN', 'TIENDA', 'CLIENTE'];
+export const USER_ROLES: UserRole[] = ['ADMIN', 'TIENDA', 'CLIENTE', 'DISTRIBUIDOR'];
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Administrador',
   TIENDA: 'Usuario de tienda',
   CLIENTE: 'Cliente (portal)',
+  DISTRIBUIDOR: 'Distribuidor (portal)',
 };
 
 export interface SessionUserDTO {
@@ -42,8 +49,26 @@ export interface SessionUserDTO {
   role: UserRole;
   email: string | null;
   phone: string | null;
-  /** Solo CLIENTE: ficha CRM vinculada; filtra sus cotizaciones */
+  /** Solo CLIENTE y DISTRIBUIDOR: ficha CRM vinculada; filtra sus documentos */
   clientId: string | null;
+  /** Contraseña temporal sin cambiar: el portal la pide antes de dejar trabajar */
+  mustChangePassword: boolean;
+}
+
+/** Usuario para la administración (nunca incluye el hash de la contraseña) */
+export interface UserDTO {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: UserRole;
+  active: boolean;
+  mustChangePassword: boolean;
+  /** Ficha CRM vinculada (roles CLIENTE y DISTRIBUIDOR) */
+  clientId: string | null;
+  client: { id: string; name: string; kind: ClientKind } | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /* ---------- CRM ---------- */
@@ -146,15 +171,6 @@ export interface InteractionInput {
   nextFollowUpAt?: string | null;
 }
 
-export interface CrmStats {
-  total: number;
-  byStage: Record<ClientStage, number>;
-  toContactToday: number;
-  overdue: number;
-  inactive30: number;
-  quotationsWithoutClient: number;
-}
-
 export interface MaterialDTO {
   id: string;
   name: string;
@@ -223,6 +239,8 @@ export interface FurnitureDTO {
   appliesCountertop: boolean;
   countertopWidthM: number;
   order: number;
+  /** false = retirado del catálogo (no se ofrece al cotizar; las cotizaciones viejas lo conservan) */
+  active: boolean;
   pieces: PieceDTO[];
   hardwareItems: FurnitureHardwareDTO[];
 }
@@ -251,6 +269,12 @@ export interface SettingsDTO {
   edgeBandServiceCostMl: number;
   /** Portal: pasadas promedio por tablero para estimar cortes en solicitudes */
   avgCutsPerSheet: number;
+  /** Parámetros del optimizador de corte (pestaña Optimización) */
+  sawKerfMm: number;
+  trimMarginMm: number;
+  edgeBandThicknessMm: number;
+  minRemnantWidthMm: number;
+  minRemnantLengthMm: number;
   /** Plazos de entrega estimada (días naturales) al crear documentos */
   deliveryDaysCocina: number;
   deliveryDaysMaquila: number;
@@ -351,8 +375,8 @@ export interface QuotationDTO {
   kind: QuotationKind;
   /** Revisión actual (los pedidos incrementan al editarse) */
   rev: number;
-  /** Origen: TIENDA (app interna) | PORTAL (solicitud del cliente) */
-  source: 'TIENDA' | 'PORTAL';
+  /** Origen: TIENDA (app interna) | PORTAL (solicitud del cliente) | DISTRIBUIDOR (su portal) */
+  source: QuotationSource;
   /** true = cutQty estimado (Σ hojas × promedio); la tienda lo reemplaza con pasadas reales */
   cutsEstimated: boolean;
   /** true = hojas por material derivadas del despiece (pendientes de optimización real) */
@@ -395,12 +419,83 @@ export interface QuotationDTO {
   servicesTotal: number;
   /** Fecha estimada de entrega (ISO) o null */
   estimatedDeliveryAt: string | null;
+  // ----- Proyecto de distribuidor (solo source DISTRIBUIDOR; opcionales por compatibilidad) -----
+  /** Cliente final del distribuidor */
+  endCustomerId?: string | null;
+  /** Ajuste del distribuidor sobre el precio de lista para su cliente (0.10 = +10 %) */
+  customerMarkup?: number;
+  /** Precio a cliente final: subtotal sin IVA, IVA y total */
+  customerSubtotal?: number | null;
+  customerIva?: number | null;
+  customerTotal?: number | null;
+  /** Hitos: envío al cliente final, venta registrada, rechazo de fábrica, instalación */
+  sentAt?: string | null;
+  submittedAt?: string | null;
+  rejectedAt?: string | null;
+  rejectReason?: string | null;
+  cancelReason?: string | null;
+  installedAt?: string | null;
   items: QuotationItemDTO[];
   maquilaLines: MaquilaLineDTO[];
   maquilaPieces: MaquilaPieceDTO[];
   revisions?: QuotationRevisionDTO[];
   createdAt: string;
   updatedAt: string;
+}
+
+/* ---------- Optimización de corte ---------- */
+
+export type CutPlanStatus = 'BORRADOR' | 'APLICADO';
+
+export interface CutPlanDTO {
+  id: string;
+  quotationId: string;
+  version: number;
+  status: CutPlanStatus;
+  config: CutPlanConfig;
+  result: CutPlanResult;
+  fingerprint: string;
+  sheetsTotal: number;
+  passesTotal: number;
+  wastePercent: number;
+  appliedAt: string | null;
+  createdAt: string;
+}
+
+/** Overrides del POST de optimización; trimMarginMm se expande a los 4 refilados */
+export interface CutPlanConfigInput {
+  sawKerfMm?: number;
+  trimMarginMm?: number;
+  deductEdgeBand?: boolean;
+  edgeBandThicknessMm?: number;
+  allowRotationNoGrain?: boolean;
+  minRemnantWidthMm?: number;
+  minRemnantLengthMm?: number;
+}
+
+export interface CutPlanStatusDTO {
+  /** Último plan generado (BORRADOR o APLICADO); null si nunca se optimizó */
+  plan: CutPlanDTO | null;
+  /** true si el despiece actual difiere del fingerprint del último plan */
+  stale: boolean;
+  fingerprint: string;
+  /** true si el plan vigente está APLICADO y sigue vigente (maquila) */
+  applied: boolean;
+  /** Herrajes agregados del documento (cocinas) para la lista de compras */
+  hardware: CutPlanHardwareDTO[];
+}
+
+/** Renglón de herrajes para la lista de compras */
+export interface CutPlanHardwareDTO {
+  hardwareId: string;
+  name: string;
+  unit: string;
+  qty: number;
+}
+
+export interface CutPlanApplyResultDTO {
+  plan: CutPlanDTO;
+  quotation: QuotationDTO;
 }
 
 export interface DashboardStats {
@@ -439,6 +534,8 @@ export interface FurnitureInput {
   notes?: string | null;
   appliesCountertop: boolean;
   countertopWidthM: number;
+  /** Se envía solo cuando cambia; si viene undefined el mueble conserva su estado */
+  active?: boolean;
   pieces: PieceInput[];
   hardware: { hardwareId: string; qty: number }[];
 }
@@ -476,12 +573,9 @@ export interface QuotationInput {
   cutsEstimated?: boolean;
 }
 
-export const COTIZACION_STATUSES: QuotationStatus[] = ['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA', 'RECHAZADA', 'CANCELADA'];
+export const COTIZACION_STATUSES: QuotationStatus[] = ['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA', 'RECHAZADA', 'POR_APROBAR', 'CANCELADA'];
 /** Estados de pedido: cocina y maquila comparten ciclo (el taller hace corte y encintado) */
 export const PEDIDO_STATUSES: QuotationStatus[] = ['PRODUCCION', 'TERMINADO', 'ENTREGADA', 'CANCELADA'];
-
-/** Lista completa (compatibilidad) */
-export const QUOTATION_STATUSES: QuotationStatus[] = [...COTIZACION_STATUSES, ...PEDIDO_STATUSES.filter((x) => x !== 'CANCELADA')];
 
 export const STATUS_LABELS: Record<QuotationStatus, string> = {
   SOLICITUD: 'Solicitud',
@@ -489,6 +583,7 @@ export const STATUS_LABELS: Record<QuotationStatus, string> = {
   ENVIADA: 'Enviada',
   ACEPTADA: 'Aceptada',
   RECHAZADA: 'Rechazada',
+  POR_APROBAR: 'Por aprobar',
   CANCELADA: 'Cancelada',
   PRODUCCION: 'En producción',
   TERMINADO: 'Terminado',

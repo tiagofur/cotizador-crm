@@ -28,6 +28,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ClientDTO, ClientInput } from '@/lib/types';
 import { CLIENT_KINDS, CLIENT_KIND_LABELS, CLIENT_STAGES, CLIENT_STAGE_LABELS } from '@/lib/types';
+import { dateInputToIso, toDateInput } from '@/lib/format';
 
 interface Props {
   open: boolean;
@@ -76,7 +77,7 @@ function toForm(c: ClientDTO): FormState {
     city: c.city ?? '',
     address: c.address ?? '',
     notes: c.notes ?? '',
-    nextFollowUpAt: c.nextFollowUpAt ? c.nextFollowUpAt.slice(0, 10) : '',
+    nextFollowUpAt: toDateInput(c.nextFollowUpAt),
   };
 }
 
@@ -112,7 +113,9 @@ export default function ClientDialog({ open, onOpenChange, client, onSaved }: Pr
         address: form.address.trim() || null,
         city: form.city.trim() || null,
         notes: form.notes.trim() || null,
-        nextFollowUpAt: form.nextFollowUpAt || null,
+        // Fecha de seguimiento como instante absoluto (medianoche según el reloj del usuario):
+        // mandar solo yyyy-MM-dd la guardaba en UTC y aparecía un día antes
+        nextFollowUpAt: dateInputToIso(form.nextFollowUpAt),
       };
       const res = await fetch(isEdit ? `/api/clients/${client!.id}` : '/api/clients', {
         method: isEdit ? 'PATCH' : 'POST',
@@ -175,6 +178,11 @@ export default function ClientDialog({ open, onOpenChange, client, onSaved }: Pr
                   ))}
                 </SelectContent>
               </Select>
+              {form.kind === 'DISTRIBUIDOR' && (
+                <p className="text-[11px] text-stone-500">
+                  Al guardar pasa a la pestaña Distribuidores (conserva su historial).
+                </p>
+              )}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="cl-stage" className="text-xs text-stone-600">

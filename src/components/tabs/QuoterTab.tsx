@@ -122,6 +122,18 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     void fetchClients();
   }, [fetchClients]);
 
+  /* «Cotizar» desde la ficha de un cliente del CRM: llega ya seleccionado (se consume una sola vez).
+     Antes el cliente se ignoraba y había que buscarlo otra vez en la lista. */
+  const quotationClientId = useAppStore((st) => st.quotationClientId);
+  const setQuotationClientId = useAppStore((st) => st.setQuotationClientId);
+  useEffect(() => {
+    if (!quotationClientId) return;
+    if (clients.some((c) => c.id === quotationClientId)) {
+      setClientId(quotationClientId);
+      setQuotationClientId(null);
+    }
+  }, [quotationClientId, clients, setQuotationClientId]);
+
 
   /** Al elegir un cliente registrado, autocompleta nombre/tel/correo */
   useEffect(() => {
@@ -185,21 +197,24 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   }, [editingQuotation, furnitureById, catalog]);
 
 
+  /* Solo se ofrecen los muebles en catálogo; `furnitureById` (arriba) trae todos, así una
+     cotización vieja con un mueble retirado se sigue editando con su despiece. */
+  const activeFurniture = useMemo(() => (catalog?.furniture ?? []).filter((f) => f.active), [catalog]);
+
   const categories = useMemo(() => {
     const set = new Set<string>();
-    for (const f of catalog?.furniture ?? []) set.add(f.category);
+    for (const f of activeFurniture) set.add(f.category);
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [catalog]);
+  }, [activeFurniture]);
 
   const filtered = useMemo(() => {
-    const list = catalog?.furniture ?? [];
     const q = norm(search.trim());
-    return list.filter((f) => {
+    return activeFurniture.filter((f) => {
       if (category !== 'all' && f.category !== category) return false;
       if (!q) return true;
       return norm(f.code).includes(q) || norm(f.name).includes(q);
     });
-  }, [catalog, search, category]);
+  }, [activeFurniture, search, category]);
 
   const countertopOptions = useMemo(
     () =>
@@ -343,7 +358,8 @@ export default function QuoterTab({ onNavigate }: TabProps) {
           : `Cotización ${data.folio} guardada`
       );
       resetForm();
-      await fetchQuotations();
+      // El servidor pudo mover al cliente a «Cotizado» y registrar la interacción: el CRM se refresca también
+      await Promise.all([fetchQuotations(), fetchClients()]);
       onNavigate?.('cotizaciones');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Error al guardar la cotización');
@@ -380,7 +396,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setEditingQuotation(null)}
+            onClick={resetForm}
           >
             Cancelar edición
           </Button>
@@ -400,7 +416,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               </CardDescription>
             </div>
             <Badge variant="secondary" className="bg-stone-100 text-stone-600 border border-stone-200 shrink-0">
-              {filtered.length} de {catalog.furniture.length}
+              {filtered.length} de {activeFurniture.length}
             </Badge>
           </div>
 
@@ -596,6 +612,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                   {clients.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
+                      {c.kind === 'DISTRIBUIDOR' && <span className="text-violet-600"> · distribuidor</span>}
                     </SelectItem>
                   ))}
                 </SelectContent>

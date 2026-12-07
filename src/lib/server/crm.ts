@@ -1,9 +1,8 @@
 /* Helpers de servidor para el CRM (clientes y seguimiento) */
 import { db } from '@/lib/db';
 import type { Client, Interaction } from '@prisma/client';
-import type { ClientDTO, CrmStats, ClientStage, InteractionType } from '@/lib/types';
+import type { ClientDTO, ClientStage, InteractionType } from '@/lib/types';
 import { ACTIVE_STAGES } from '@/lib/types';
-import { flt } from '@/lib/num';
 
 const CLIENT_STAGES_SET = new Set<string>(ACTIVE_STAGES.concat(['GANADO', 'PERDIDO']));
 const CLIENT_KINDS_SET = new Set<string>(['CARPINTERO', 'DISTRIBUIDOR', 'FABRICA', 'PROSPECTO', 'OTRO']);
@@ -49,30 +48,6 @@ export function serializeClient(c: ClientWithRels): ClientDTO {
   };
 }
 
-export function crmStats(clients: ClientDTO[]): CrmStats {
-  const byStage = { NUEVO: 0, PROSPECTANDO: 0, CONTACTADO: 0, COTIZADO: 0, NEGOCIACION: 0, GANADO: 0, PERDIDO: 0 } as Record<ClientStage, number>;
-  const now = Date.now();
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
-  let toContactToday = 0;
-  let overdue = 0;
-  let inactive30 = 0;
-
-  for (const c of clients) {
-    byStage[c.stage] = (byStage[c.stage] ?? 0) + 1;
-    if (c.nextFollowUpAt) {
-      const t = new Date(c.nextFollowUpAt).getTime();
-      if (t <= todayEnd.getTime()) {
-        toContactToday++;
-        if (t < now - 24 * 3600 * 1000) overdue++;
-      }
-    }
-    const last = c.lastContactAt ? new Date(c.lastContactAt).getTime() : new Date(c.createdAt).getTime();
-    if (now - last > 30 * 24 * 3600 * 1000 && ACTIVE_STAGES.includes(c.stage)) inactive30++;
-  }
-  return { total: clients.length, byStage, toContactToday, overdue, inactive30, quotationsWithoutClient: 0 };
-}
-
 /** Valida y normaliza el estado; devuelve null si es inválido */
 export function parseStage(v: unknown): ClientStage | null {
   return typeof v === 'string' && CLIENT_STAGES_SET.has(v) ? (v as ClientStage) : null;
@@ -86,12 +61,44 @@ export function parseInteractionType(v: unknown): InteractionType | null {
   return typeof v === 'string' && INTERACTION_TYPES_SET.has(v) ? (v as InteractionType) : null;
 }
 
-/** Parsea fecha o null. Acepta '' y undefined como null. Devuelve undefined = no tocar (PATCH) */
+/** Recalcula el último contacto del cliente según su historial real (null si ya no tiene
+ *  interacciones). Se usa al editar o borrar interacciones y al borrar el documento que las originó. */
+export async function syncLastContact(clientId: string): Promise<void> {
+  const last = await db.interaction.findFirst({
+    where: { clientId },
+    orderBy: { occurredAt: 'desc' },
+    select: { occurredAt: true },
+  });
+  await db.client.update({
+    where: { id: clientId },
+    data: { lastContactAt: last ? last.occurredAt : null },
+  });
+}
+
+/** Cliente serializado para devolverlo tras una mutación (las pantallas lo usan para refrescar); null si ya no existe */
+export async function serializeClientById(clientId: string): Promise<ClientDTO | null> {
+  const client = await db.client.findUnique({ where: { id: clientId }, include: clientInclude });
+  return client ? serializeClient(client) : null;
+}
+
+/** Deja constancia en el historial del cliente de una venta cerrada en la tienda: el pedido en
+ *  su historial y la etapa en Ganado (una venta gana venga de la etapa que venga). */
+export async function logSaleToCrm(clientId: string, entry: { subject: string; content: string }): Promise<void> {
+  await db.$transaction([
+    db.interaction.create({
+      data: { clientId, type: 'COTIZACION', subject: entry.subject, content: entry.content },
+    }),
+    db.client.update({ where: { id: clientId }, data: { lastContactAt: new Date(), stage: 'GANADO' } }),
+  ]);
+}
+
+/** Parsea fecha o null. Acepta '' y undefined como null. Devuelve undefined = no tocar (PATCH).
+ *  Una fecha sin hora se guarda a mediodía UTC para que sea ese día del calendario en cualquier
+ *  zona horaria (las pantallas mandan instantes; esto cubre llamadas directas a la API). */
 export function parseDateInput(v: unknown, mode: 'create' | 'patch'): Date | null | undefined {
   if (v === undefined) return mode === 'create' ? null : undefined;
   if (v === null || v === '') return null;
-  const d = new Date(String(v));
+  const s = String(v).trim();
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00Z`) : new Date(s);
   return isNaN(d.getTime()) ? (mode === 'create' ? null : undefined) : d;
 }
-
-export { flt };

@@ -29,6 +29,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ClientDTO, InteractionDTO, InteractionInput } from '@/lib/types';
 import { INTERACTION_TYPES, INTERACTION_TYPE_LABELS, CLIENT_STAGES, CLIENT_STAGE_LABELS } from '@/lib/types';
+import { dateInputToIso, toDateInput } from '@/lib/format';
 
 interface Props {
   open: boolean;
@@ -72,11 +73,12 @@ export default function LogInteractionDialog({
   const editing = !!interaction;
   const [form, setForm] = useState<FormState>({
     type: 'WHATSAPP',
-    occurredAt: toDateInputValue(new Date()),
+    occurredAt: toDateInput(new Date()),
     subject: '',
     content: '',
     stage: '',
-    nextFollowUpAt: '',
+    // Arranca con la fecha que ya tiene el cliente: registrar una llamada no debe borrarla
+    nextFollowUpAt: toDateInput(client.nextFollowUpAt),
   });
   const [saving, setSaving] = useState(false);
 
@@ -94,11 +96,11 @@ export default function LogInteractionDialog({
       } else {
         setForm({
           type: 'WHATSAPP',
-          occurredAt: toDateInputValue(new Date()),
+          occurredAt: toDateInput(new Date()),
           subject: '',
           content: '',
           stage: '',
-          nextFollowUpAt: '',
+          nextFollowUpAt: toDateInput(client.nextFollowUpAt),
         });
       }
     }
@@ -126,7 +128,7 @@ export default function LogInteractionDialog({
             type: form.type,
             subject: form.subject.trim() || null,
             content: form.content.trim(),
-            occurredAt: `${form.occurredAt}T${localTimeOfDay(new Date(interaction.occurredAt))}`,
+            occurredAt: dateInputToIso(form.occurredAt, localTimeOfDay(new Date(interaction.occurredAt))) ?? undefined,
           }),
         });
         const data = await res.json();
@@ -139,10 +141,11 @@ export default function LogInteractionDialog({
           type: form.type as InteractionInput['type'],
           subject: form.subject.trim() || null,
           content: form.content.trim(),
-          // yyyy-MM-dd + hora local actual; evita que Date() interprete la fecha como UTC (día anterior)
-          occurredAt: form.occurredAt ? `${form.occurredAt}T${localTimeOfDay(new Date())}` : undefined,
+          // Fechas como instantes absolutos calculados con el reloj del usuario: evita que el
+          // servidor las interprete en UTC y el día se corre (o se marque atrasado un día antes)
+          occurredAt: dateInputToIso(form.occurredAt, localTimeOfDay(new Date())) ?? undefined,
           stage: form.stage ? (form.stage as InteractionInput['stage']) : undefined,
-          nextFollowUpAt: form.nextFollowUpAt || null,
+          nextFollowUpAt: dateInputToIso(form.nextFollowUpAt),
         };
         const res = await fetch(`/api/clients/${client.id}/interactions`, {
           method: 'POST',
@@ -272,7 +275,11 @@ export default function LogInteractionDialog({
                   value={form.nextFollowUpAt}
                   onChange={(e) => set('nextFollowUpAt')(e.target.value)}
                   className="border-stone-200"
+                  aria-describedby="li-followup-help"
                 />
+                <p id="li-followup-help" className="text-[11px] text-stone-500">
+                  Se conserva la fecha que ya tenía salvo que la cambies o la borres.
+                </p>
               </div>
             </div>
           )}

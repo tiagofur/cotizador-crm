@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore } from '@/lib/store';
 import type { SettingsDTO } from '@/lib/types';
 import { STATUS_LABELS } from '@/lib/types';
 import type { QuotationStatus } from '@/lib/types';
 import { money, formatDate, num } from '@/lib/format';
+import { followUpStatus } from '@/lib/crm';
+import { useSession } from '@/lib/use-session';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -24,7 +26,6 @@ import {
   Calculator,
   RefreshCw,
   ChevronRight,
-  Sparkles,
   ListChecks,
   Users,
   CalendarClock,
@@ -63,13 +64,6 @@ const KPIS: { key: KpiKey; label: string; icon: LucideIcon }[] = [
   { key: 'quotationsCount', label: 'Cotizaciones', icon: FileText },
 ];
 
-const IMPROVEMENTS: string[] = [
-  'El acabado BLANCO ahora incluye Kit Minifixx y Taquetes que el Excel omitía por error (costos ligeramente mayores, correctos).',
-  'Precios calculados en vivo desde los despieces: cambiar un precio actualiza todo al instante.',
-  'Parámetros configurables: factor de venta 6.70, IVA 16%, descuento distribuidor 35% y cubierta cobrada por ML redondeada a múltiplos de 1.20 m.',
-  'Dos acabados: BLANCO (cuerpo ARAUCO + frentes VESTO) y MADERADO (todo en VESTO NOUGAT).',
-];
-
 const STATUS_BADGE_CLASS: Record<QuotationStatus, string> = {
   SOLICITUD: 'bg-indigo-100 text-indigo-800 border-indigo-200',
   BORRADOR: 'bg-stone-100 text-stone-700 border-stone-200',
@@ -79,6 +73,7 @@ const STATUS_BADGE_CLASS: Record<QuotationStatus, string> = {
   TERMINADO: 'bg-brand-100 text-brand-800 border-brand-200',
   ENTREGADA: 'bg-emerald-600 text-white border-emerald-600',
   RECHAZADA: 'bg-red-100 text-red-700 border-red-200',
+  POR_APROBAR: 'bg-violet-100 text-violet-800 border-violet-200',
   CANCELADA: 'bg-stone-200 text-stone-700 border-stone-300',
 };
 
@@ -110,15 +105,23 @@ export default function DashboardTab({ onNavigate }: TabProps) {
   const recent = quotations.slice(0, 5);
   const alerts = data?.alerts ?? [];
   const settings = data?.settings;
-  const clients = useAppStore((s) => s.clients);
+  const allClients = useAppStore((s) => s.clients);
+  // Mismos clientes que ve la pestaña Clientes (CRM): sin distribuidores, que viven en su pestaña
+  const clients = useMemo(() => allClients.filter((c) => c.kind !== 'DISTRIBUIDOR'), [allClients]);
+  // Muebles y Catálogo son pestañas de ADMIN: a la tienda no se le ofrece un atajo a una pestaña que no ve
+  const { user } = useSession();
+  const canSeeFurniture = user?.role === 'ADMIN';
 
-  /* Seguimientos pendientes de clientes (hoy o atrasados), los más urgentes primero */
-  const pendingFollowUps = clients
-    .filter((c) => c.nextFollowUpAt && new Date(c.nextFollowUpAt).getTime() <= new Date().setHours(23, 59, 59, 999))
-    .sort(
-      (a, b) => new Date(a.nextFollowUpAt!).getTime() - new Date(b.nextFollowUpAt!).getTime()
-    )
-    .slice(0, 5);
+  /* Seguimientos pendientes de clientes (hoy o atrasados), los más urgentes primero.
+     Los perdidos ya no se siguen: no deben aparecer como pendientes. */
+  const pendingFollowUps = useMemo(
+    () =>
+      clients
+        .filter((c) => c.stage !== 'PERDIDO' && ['overdue', 'today'].includes(followUpStatus(c)))
+        .sort((a, b) => new Date(a.nextFollowUpAt!).getTime() - new Date(b.nextFollowUpAt!).getTime())
+        .slice(0, 5),
+    [clients]
+  );
 
   return (
     <div className="space-y-6">
@@ -195,9 +198,9 @@ export default function DashboardTab({ onNavigate }: TabProps) {
         </div>
       </section>
 
-      {/* Auditoría + Mejoras */}
-      <section aria-label="Estado de los datos y mejoras" className="grid gap-4 lg:grid-cols-5">
-        <Card className="lg:col-span-2">
+      {/* Auditoría de datos */}
+      <section aria-label="Estado de los datos">
+        <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <ListChecks className="w-4 h-4 text-amber-600" aria-hidden="true" />
@@ -286,33 +289,6 @@ export default function DashboardTab({ onNavigate }: TabProps) {
             )}
           </CardContent>
         </Card>
-
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="w-4 h-4 text-amber-600" aria-hidden="true" />
-              Mejoras sobre el Excel
-            </CardTitle>
-            <CardDescription>
-              Correcciones y capacidades nuevas respecto a la hoja original.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ol className="space-y-3">
-              {IMPROVEMENTS.map((text, i) => (
-                <li key={i} className="flex items-start gap-3">
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-bold text-amber-700"
-                    aria-hidden="true"
-                  >
-                    {i + 1}
-                  </span>
-                  <p className="text-sm leading-relaxed text-stone-600">{text}</p>
-                </li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
       </section>
 
       {/* CRM: seguimiento de clientes */}
@@ -362,7 +338,8 @@ export default function DashboardTab({ onNavigate }: TabProps) {
                   <li key={c.id}>
                     <button
                       type="button"
-                      onClick={() => onNavigate?.('clientes')}
+                      // Abre directo en «Seguimientos», que es donde se atiende lo pendiente
+                      onClick={() => onNavigate?.('clientes', 'tareas')}
                       className="w-full rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-left transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       aria-label={`Seguimiento pendiente de ${c.name}`}
                     >
@@ -431,7 +408,11 @@ export default function DashboardTab({ onNavigate }: TabProps) {
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
                         <span className="min-w-0 text-sm text-stone-500">
                           {q.clientName} · {formatDate(q.createdAt)} ·{' '}
-                          {q.items.length === 1 ? '1 mueble' : `${q.items.length} muebles`}
+                          {q.kind === 'MAQUILA'
+                            ? `Maquila · ${q.maquilaLines.length} material${q.maquilaLines.length === 1 ? '' : 'es'}`
+                            : q.items.length === 1
+                              ? '1 mueble'
+                              : `${q.items.length} muebles`}
                         </span>
                         <span className="inline-flex items-center gap-1 text-sm font-semibold text-stone-900">
                           {money(q.totalWithIva)}
@@ -459,10 +440,12 @@ export default function DashboardTab({ onNavigate }: TabProps) {
               <Calculator className="w-4 h-4" aria-hidden="true" />
               Cotizar una cocina
             </Button>
-            <Button variant="outline" className="w-full" onClick={() => onNavigate?.('muebles')}>
-              <Armchair className="w-4 h-4" aria-hidden="true" />
-              Ver muebles
-            </Button>
+            {canSeeFurniture && (
+              <Button variant="outline" className="w-full" onClick={() => onNavigate?.('muebles')}>
+                <Armchair className="w-4 h-4" aria-hidden="true" />
+                Ver muebles
+              </Button>
+            )}
             <Button
               variant="outline"
               className="w-full"

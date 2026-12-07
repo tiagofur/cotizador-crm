@@ -25,8 +25,9 @@ import {
   Plus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { followUpStatus } from '@/lib/crm';
-import { waPhone } from './whatsapp-template-dialog';
+import { contactTone, followUpStatus } from '@/lib/crm';
+import { waPhone } from '@/lib/crm';
+import { useAppStore, stalledThreshold } from '@/lib/store';
 
 interface CrmPipelineKanbanProps {
   clients: ClientDTO[];
@@ -77,6 +78,8 @@ export default function CrmPipelineKanban({
   const [draggedClientId, setDraggedClientId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<ClientStage | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  // Umbral de «sin contacto» de Configuración: el mismo que usa la lista del CRM
+  const thresholdDays = stalledThreshold(useAppStore((s) => s.catalog));
 
   // Mapear monto total cotizado por cliente
   const clientQuoteTotals = useMemo(() => {
@@ -220,7 +223,7 @@ export default function CrmPipelineKanban({
                   stageClients.map((client) => {
                     const quoteTotal = clientQuoteTotals.get(client.id) ?? 0;
                     const fu = followUpStatus(client);
-                    const dContact = daysSince(client.lastContactAt);
+                    const tone = contactTone(client, thresholdDays);
 
                     return (
                       <div
@@ -283,14 +286,14 @@ export default function CrmPipelineKanban({
                           <span
                             className={cn(
                               'flex items-center gap-1',
-                              dContact > 21 ? 'text-red-600 font-medium' : dContact > 7 ? 'text-amber-600' : 'text-stone-400'
+                              tone === 'late' ? 'text-red-600 font-medium' : tone === 'warn' ? 'text-amber-600' : 'text-stone-400'
                             )}
                             title={`Último contacto: ${client.lastContactAt ? formatDate(client.lastContactAt) : 'Nunca'}`}
                           >
                             <span
                               className={cn(
                                 'w-1.5 h-1.5 rounded-full',
-                                dContact > 21 ? 'bg-red-500' : dContact > 7 ? 'bg-amber-500' : 'bg-emerald-500'
+                                tone === 'late' ? 'bg-red-500' : tone === 'warn' ? 'bg-amber-500' : 'bg-emerald-500'
                               )}
                             />
                             {relativeContact(client.lastContactAt)}

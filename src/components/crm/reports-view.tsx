@@ -68,17 +68,25 @@ export default function ReportsView({
     [clients, start]
   );
 
-  /* IDs de clientes con cotización creada dentro del periodo */
+  /* Solo documentos de clientes visibles en el CRM (o de venta directa sin ficha). Las ventas
+     de distribuidores viven en su propia pestaña: sumarlas inflaría los totales del reporte. */
   const quotations = useAppStore((s) => s.quotations);
+  const visibleIds = useMemo(() => new Set(clients.map((c) => c.id)), [clients]);
+  const crmQuotations = useMemo(
+    () => quotations.filter((q) => q.source !== 'DISTRIBUIDOR' && (!q.clientId || visibleIds.has(q.clientId))),
+    [quotations, visibleIds]
+  );
+
+  /* IDs de clientes con cotización creada dentro del periodo */
   const periodQuotedIds = useMemo(() => {
     const set = new Set<string>();
-    for (const q of quotations) {
+    for (const q of crmQuotations) {
       if (start && new Date(q.createdAt).getTime() < start.getTime()) continue;
       if (q.clientId) set.add(q.clientId);
       set.add(`name:${q.clientName.trim().toLowerCase()}`);
     }
     return set;
-  }, [quotations, start]);
+  }, [crmQuotations, start]);
 
   const report = useMemo(
     () => buildCrmReport(periodClients, { quotedClientIds: periodQuotedIds }),
@@ -87,16 +95,16 @@ export default function ReportsView({
 
   /* Totales económicos de cotizaciones del periodo (ventas con IVA, por estado) */
   const periodQuotations = useMemo(
-    () => (start ? quotations.filter((q) => new Date(q.createdAt).getTime() >= start.getTime()) : quotations),
-    [quotations, start]
+    () => (start ? crmQuotations.filter((q) => new Date(q.createdAt).getTime() >= start.getTime()) : crmQuotations),
+    [crmQuotations, start]
   );
   const moneyStats = useMemo(() => {
     let won = 0;
     let open = 0;
     for (const q of periodQuotations) {
-      if (q.status === 'ACEPTADA' || q.status === 'PRODUCCION' || q.status === 'ENTREGADA') {
+      if (q.status === 'ACEPTADA' || q.status === 'PRODUCCION' || q.status === 'TERMINADO' || q.status === 'ENTREGADA') {
         won += q.totalWithIva;
-      } else if (q.status === 'BORRADOR' || q.status === 'ENVIADA') {
+      } else if (q.status === 'SOLICITUD' || q.status === 'BORRADOR' || q.status === 'ENVIADA') {
         open += q.totalWithIva;
       }
     }

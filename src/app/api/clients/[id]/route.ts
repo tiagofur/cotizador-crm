@@ -28,13 +28,33 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     if (body.stage !== undefined) {
       const stage = parseStage(body.stage);
-      if (!stage) return NextResponse.json({ error: 'Estado inválido' }, { status: 400 });
+      if (!stage) return NextResponse.json({ error: 'Etapa inválida' }, { status: 400 });
       data.stage = stage;
     }
     if (body.kind !== undefined) {
       const kind = parseKind(body.kind);
       if (!kind) return NextResponse.json({ error: 'Tipo inválido' }, { status: 400 });
       data.kind = kind;
+      // Un distribuidor que ya tiene portal, clientes finales o proyectos no puede dejar de serlo:
+      // su acceso y sus documentos quedarían colgando de una ficha que ya no aparece en su pestaña
+      if (kind !== 'DISTRIBUIDOR') {
+        const current = await db.client.findUnique({ where: { id }, select: { kind: true } });
+        if (current?.kind === 'DISTRIBUIDOR') {
+          const [portalUsers, endCustomers, projects] = await Promise.all([
+            db.user.count({ where: { clientId: id, role: 'DISTRIBUIDOR' } }),
+            db.endCustomer.count({ where: { distributorId: id } }),
+            db.quotation.count({ where: { clientId: id, source: 'DISTRIBUIDOR' } }),
+          ]);
+          const blocked = portalUsers > 0
+            ? 'Este distribuidor tiene acceso al portal: quita el acceso antes de cambiarlo de tipo'
+            : endCustomers > 0
+              ? `Tiene ${endCustomers} cliente(s) final(es) en su portal; no se puede cambiar de tipo`
+              : projects > 0
+                ? `Tiene ${projects} proyecto(s) en su portal; no se puede cambiar de tipo`
+                : null;
+          if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
+        }
+      }
     }
     for (const k of ['company', 'phone', 'email', 'address', 'city', 'notes'] as const) {
       if (body[k] !== undefined) data[k] = body[k] ? String(body[k]).trim() || null : null;
@@ -60,10 +80,27 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   if (denied) return denied;
   const { id } = await params;
   try {
-    const quotations = await db.quotation.count({ where: { clientId: id } });
+    const [quotations, portalUser, endCustomers] = await Promise.all([
+      db.quotation.count({ where: { clientId: id } }),
+      db.user.count({ where: { clientId: id } }),
+      db.endCustomer.count({ where: { distributorId: id } }),
+    ]);
     if (quotations > 0) {
       return NextResponse.json(
         { error: `No se puede eliminar: el cliente tiene ${quotations} cotización(es). Elimina o desvincula las cotizaciones primero.` },
+        { status: 409 }
+      );
+    }
+    // Un distribuidor con portal arrastra su lista de clientes finales: no se borra nada en cascada sin querer
+    if (portalUser > 0) {
+      return NextResponse.json(
+        { error: 'No se puede eliminar: este cliente tiene acceso al portal. Quita el acceso primero.' },
+        { status: 409 }
+      );
+    }
+    if (endCustomers > 0) {
+      return NextResponse.json(
+        { error: `No se puede eliminar: tiene ${endCustomers} cliente(s) final(es) registrados en el portal.` },
         { status: 409 }
       );
     }

@@ -31,6 +31,11 @@ import { useAppStore } from '@/lib/store';
 import type { ClientDTO, InteractionDTO, QuotationDTO } from '@/lib/types';
 import { formatDate, money } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { waPhone } from '@/lib/crm';
+
+// La lógica del teléfono vive en lib/crm para que la usen todas las pantallas (Clientes,
+// Distribuidores) sin que ninguna duplique la lada
+export { waPhone };
 
 interface Props {
   open: boolean;
@@ -53,14 +58,6 @@ const TEMPLATES: { id: TemplateId; label: string; hint: string }[] = [
   { id: 'seguimiento', label: 'Seguimiento', hint: 'Retoma el contacto sin presionar' },
   { id: 'libre', label: 'Mensaje libre', hint: 'Escríbelo desde cero' },
 ];
-
-/** Teléfono a formato internacional para wa.me (México por defecto) */
-export function waPhone(raw: string | null | undefined): string | null {
-  const digits = (raw ?? '').replace(/\D/g, '');
-  if (digits.length < 10) return null;
-  if (digits.startsWith('52')) return digits;
-  return `52${digits}`;
-}
 
 function buildMessage(
   template: TemplateId,

@@ -23,8 +23,8 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { followUpStatus } from '@/lib/crm';
-import { waPhone } from './whatsapp-template-dialog';
+import { contactTone, followUpStatus, waPhone } from '@/lib/crm';
+import { useAppStore, stalledThreshold } from '@/lib/store';
 
 export type TaskColumnId = 'overdue' | 'today' | 'upcoming' | 'unscheduled' | 'completed';
 
@@ -73,7 +73,7 @@ const COLUMNS: { id: TaskColumnId; label: string; icon: React.ElementType; color
   },
   {
     id: 'completed',
-    label: 'Al día / Contactados',
+    label: 'Agendado a más de 7 días',
     icon: CheckCircle2,
     color: 'text-emerald-800',
     headerBg: 'bg-emerald-50',
@@ -108,6 +108,8 @@ export default function TasksKanban({
   const [draggedClientId, setDraggedClientId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<TaskColumnId | null>(null);
   const [updating, setUpdating] = useState(false);
+  // Umbral de «sin contacto» de Configuración: el mismo que usa la lista del CRM
+  const thresholdDays = stalledThreshold(useAppStore((s) => s.catalog));
 
   // Clasificar clientes en las columnas
   const categorized = useMemo(() => {
@@ -119,16 +121,12 @@ export default function TasksKanban({
       completed: [],
     };
 
-    const now = Date.now();
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-    const in7Days = new Date(now + 7 * 24 * 3600 * 1000);
+    const in7Days = new Date(Date.now() + 7 * 24 * 3600 * 1000);
 
     for (const c of clients) {
       if (c.stage === 'PERDIDO') continue;
 
       const fu = followUpStatus(c);
-      const dContact = daysSince(c.lastContactAt);
 
       if (fu === 'overdue') {
         res.overdue.push(c);
@@ -137,8 +135,8 @@ export default function TasksKanban({
       } else if (c.nextFollowUpAt && new Date(c.nextFollowUpAt) <= in7Days) {
         res.upcoming.push(c);
       } else if (!c.nextFollowUpAt) {
-        if (dContact > 21) {
-          // Cliente activo sin seguimiento y sin contacto hace más de 21 días -> urgente
+        if (contactTone(c, thresholdDays) === 'late') {
+          // Cliente activo sin seguimiento y demasiado tiempo sin contacto: urgente
           res.overdue.push(c);
         } else {
           res.unscheduled.push(c);
@@ -156,15 +154,15 @@ export default function TasksKanban({
     });
 
     return res;
-  }, [clients]);
+  }, [clients, thresholdDays]);
 
-  // Manejar soltar en una columna (reprogramar fecha rápida)
+  // Soltar en una columna: reprograma la fecha; en la última, registra el contacto
   async function handleDropOnColumn(clientId: string, col: TaskColumnId) {
     const client = clients.find((c) => c.id === clientId);
     if (!client) return;
 
     if (col === 'completed') {
-      // Abre el registro de interacción directamente
+      // Ya tiene seguimiento lejano: lo que sigue es dejar constancia de un contacto
       onLogInteraction(client);
       return;
     }
@@ -293,7 +291,6 @@ export default function TasksKanban({
                   </div>
                 ) : (
                   items.map((client) => {
-                    const dContact = daysSince(client.lastContactAt);
                     const fu = followUpStatus(client);
 
                     return (
@@ -341,7 +338,7 @@ export default function TasksKanban({
                         {/* Último contacto e interacción */}
                         <div className="text-[10px] text-stone-500 bg-stone-50 p-1.5 rounded border border-stone-100 flex items-center justify-between">
                           <span>Último contacto:</span>
-                          <span className={cn('font-semibold', dContact > 21 ? 'text-red-600' : 'text-stone-700')}>
+                          <span className={cn('font-semibold', contactTone(client, thresholdDays) === 'late' ? 'text-red-600' : 'text-stone-700')}>
                             {relativeDays(client.lastContactAt)}
                           </span>
                         </div>

@@ -1,7 +1,8 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { useAppStore } from '@/lib/store';
 import { useSession, homeForRole } from '@/lib/use-session';
 import type { UserRole } from '@/lib/types';
@@ -11,8 +12,10 @@ import FurnitureTab from '@/components/tabs/FurnitureTab';
 import CatalogTab from '@/components/tabs/CatalogTab';
 import QuoterTab from '@/components/tabs/QuoterTab';
 import MaquilaTab from '@/components/tabs/MaquilaTab';
+import OptimizationTab from '@/components/tabs/OptimizationTab';
 import QuotesTab from '@/components/tabs/QuotesTab';
 import ClientsTab from '@/components/tabs/ClientsTab';
+import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
@@ -22,8 +25,10 @@ import {
   Boxes,
   Calculator,
   Scissors,
+  Layers,
   FileText,
   Users,
+  Store,
   Settings2,
   Hammer,
   Loader2,
@@ -33,11 +38,16 @@ import { cn } from '@/lib/utils';
 import { overdueFollowUps, stalledClients } from '@/lib/crm';
 import { stalledThreshold } from '@/lib/store';
 
-export type TabId = 'inicio' | 'muebles' | 'catalogo' | 'cotizador' | 'maquila' | 'cotizaciones' | 'clientes' | 'config';
+export type TabId = 'inicio' | 'muebles' | 'catalogo' | 'cotizador' | 'maquila' | 'optimizacion' | 'cotizaciones' | 'clientes' | 'distribuidores' | 'config';
 
 export interface TabProps {
-  onNavigate?: (tab: TabId) => void;
+  onNavigate?: (tab: TabId, subTab?: string) => void;
+  /** Sub-pestaña con la que arranca la pestaña (p. ej. «Seguimientos» del CRM desde Inicio) */
+  initialSubTab?: string;
 }
+
+/* Solo los roles internos usan esta pantalla; el portal (CLIENTE y DISTRIBUIDOR) vive en /portal */
+const INTERNAL_ROLES: UserRole[] = ['ADMIN', 'TIENDA'];
 
 /* Orden lógico: trabajo diario primero; lo que se configura una vez (muebles,
    catálogo, parámetros) al final, tras el separador del nav. `roles` define
@@ -46,17 +56,29 @@ const TABS: { id: TabId; label: string; icon: React.ElementType; roles: UserRole
   { id: 'inicio', label: 'Inicio', icon: LayoutDashboard, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cotizador', label: 'Cocinas', icon: Calculator, roles: ['ADMIN', 'TIENDA'] },
   { id: 'maquila', label: 'Maquila', icon: Scissors, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'optimizacion', label: 'Optimización', icon: Layers, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
   { id: 'clientes', label: 'Clientes (CRM)', icon: Users, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'distribuidores', label: 'Distribuidores', icon: Store, roles: ['ADMIN', 'TIENDA'] },
   { id: 'muebles', label: 'Muebles', icon: Armchair, roles: ['ADMIN'] },
   { id: 'catalogo', label: 'Catálogo', icon: Boxes, roles: ['ADMIN'] },
   { id: 'config', label: 'Configuración', icon: Settings2, roles: ['ADMIN'] },
 ];
 
+/* La pestaña va en la URL (#cotizaciones): al recargar o volver con el navegador se conserva.
+   Se lee una sola vez al arrancar; si el rol no la permite, la pantalla cae a Inicio. */
+function tabFromHash(): TabId | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash.replace('#', '');
+  return TABS.some((t) => t.id === hash) ? (hash as TabId) : null;
+}
+
 export default function Home() {
   const router = useRouter();
   const { user, loading: sessionLoading } = useSession();
-  const [activeTab, setActiveTab] = useState<TabId>('inicio');
+  const [pickedTab, setPickedTab] = useState<TabId>(() => tabFromHash() ?? 'inicio');
+  const [activeSubTab, setActiveSubTab] = useState<string | undefined>(undefined);
+  const activeNavRef = useRef<HTMLButtonElement | null>(null);
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const fetchClients = useAppStore((s) => s.fetchClients);
@@ -64,14 +86,32 @@ export default function Home() {
   const quotations = useAppStore((s) => s.quotations);
   const clients = useAppStore((s) => s.clients);
 
-  const isInternal = !!user && user.role !== 'CLIENTE';
+  // Solo ADMIN y TIENDA ven la app interna. Antes solo se excluye a CLIENTE, así que un
+  // distribuidor que abría / veía el cascarón vacío con errores en vez de su portal.
+  const isInternal = !!user && INTERNAL_ROLES.includes(user.role);
   const visibleTabs = TABS.filter((t) => !user || t.roles.includes(user.role));
+  // Una pestaña pedida que el rol no ve (p. ej. #muebles siendo TIENDA) cae a Inicio
+  const activeTab: TabId =
+    !user || TABS.find((t) => t.id === pickedTab)?.roles.includes(user.role) ? pickedTab : 'inicio';
+
+  useEffect(() => {
+    if (activeTab !== 'inicio' || window.location.hash) {
+      window.history.replaceState(null, '', `#${activeTab}`);
+    }
+    // En pantallas angostas el menú se desplaza: la pestaña activa siempre queda a la vista
+    activeNavRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTab]);
+
+  const navigate = (tab: TabId, subTab?: string) => {
+    setActiveSubTab(subTab);
+    setPickedTab(tab);
+  };
 
   useEffect(() => {
     if (sessionLoading) return;
     if (!user) router.replace('/login');
-    else if (user.role === 'CLIENTE') router.replace(homeForRole(user.role));
-  }, [sessionLoading, user, router]);
+    else if (!isInternal) router.replace(homeForRole(user.role));
+  }, [sessionLoading, user, isInternal, router]);
 
   useEffect(() => {
     if (!isInternal) return;
@@ -83,7 +123,36 @@ export default function Home() {
   const overdueCount = overdueFollowUps(clients).length;
   const stalledCount = stalledClients(clients, stalledThreshold(catalog)).length;
   const solicitudesCount = quotations.filter((q) => q.status === 'SOLICITUD').length;
+  // Ventas de distribuidores esperando revisión de la fábrica
+  const porAprobarCount = quotations.filter((q) => q.status === 'POR_APROBAR').length;
   const alertTotal = overdueCount + stalledCount;
+
+  /* Las ventas del portal pueden llegar mientras trabajas: refresco ligero cada 30 s
+     y al volver a la pestaña, con un aviso cuando entra una nueva. */
+  const prevPorAprobar = useRef<number | null>(null);
+  useEffect(() => {
+    const prev = prevPorAprobar.current;
+    prevPorAprobar.current = porAprobarCount;
+    if (prev !== null && porAprobarCount > prev) {
+      const n = porAprobarCount - prev;
+      toast.info(n === 1 ? 'Nueva venta de distribuidor por aprobar' : `${n} nuevas ventas de distribuidores por aprobar`, {
+        description: 'Ábrelas desde la pestaña Distribuidores.',
+      });
+    }
+  }, [porAprobarCount]);
+
+  useEffect(() => {
+    if (!isInternal) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void fetchQuotations();
+    };
+    const id = window.setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isInternal, fetchQuotations]);
 
   useEffect(() => {
     if (!isInternal || alertTotal === 0) {
@@ -113,7 +182,7 @@ export default function Home() {
   }
 
   const renderTab = () => {
-    const props: TabProps = { onNavigate: setActiveTab };
+    const props: TabProps = { onNavigate: navigate, initialSubTab: activeSubTab };
     const allowed = (id: TabId) => visibleTabs.some((t) => t.id === id);
     switch (activeTab) {
       case 'inicio':
@@ -122,10 +191,14 @@ export default function Home() {
         return <QuoterTab {...props} />;
       case 'maquila':
         return <MaquilaTab {...props} />;
+      case 'optimizacion':
+        return <OptimizationTab {...props} />;
       case 'cotizaciones':
         return <QuotesTab {...props} />;
       case 'clientes':
         return <ClientsTab {...props} />;
+      case 'distribuidores':
+        return <DistributorsTab {...props} />;
       case 'muebles':
         return allowed('muebles') ? <FurnitureTab {...props} /> : null;
       case 'catalogo':
@@ -154,8 +227,12 @@ export default function Home() {
               </p>
             </div>
             <div className="ml-auto flex items-center gap-2 text-xs text-stone-500">
-              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">{catalog?.furniture.length ?? '—'} muebles</span>
-              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">{quotations.length ?? 0} cotizaciones</span>
+              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">
+                {catalog ? catalog.furniture.filter((f) => f.active).length : '—'} muebles
+              </span>
+              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">
+                {quotations.length} cotizaci{quotations.length === 1 ? 'ón' : 'ones'}
+              </span>
               <span
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-800"
                 title={`${user.name} · ${USER_ROLE_LABELS[user.role]}`}
@@ -187,9 +264,11 @@ export default function Home() {
                     : stalledCount > 0
                       ? { value: stalledCount, title: `${stalledCount} cliente(s) sin contacto`, cls: 'bg-orange-500 text-white' }
                       : null
-                  : t.id === 'cotizaciones' && solicitudesCount > 0
-                    ? { value: solicitudesCount, title: `${solicitudesCount} solicitud(es) del portal por atender`, cls: 'bg-indigo-500 text-white' }
-                    : null;
+                  : t.id === 'distribuidores' && porAprobarCount > 0
+                    ? { value: porAprobarCount, title: `${porAprobarCount} venta(s) de distribuidores por aprobar`, cls: 'bg-violet-500 text-white' }
+                    : t.id === 'cotizaciones' && solicitudesCount > 0
+                      ? { value: solicitudesCount, title: `${solicitudesCount} solicitud(es) del portal por atender`, cls: 'bg-indigo-500 text-white' }
+                      : null;
               return (
                 <Fragment key={t.id}>
                   {t.id === 'muebles' && (
@@ -200,7 +279,8 @@ export default function Home() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setActiveTab(t.id)}
+                    ref={active ? activeNavRef : undefined}
+                    onClick={() => navigate(t.id)}
                     aria-current={active ? 'page' : undefined}
                     aria-label={badge ? `${t.label}, ${badge.title}` : undefined}
                     title={badge?.title}

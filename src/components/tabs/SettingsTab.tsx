@@ -22,6 +22,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FinishProfilesCard } from '@/components/settings/finish-profiles-card';
 import { BackupManagementCard } from '@/components/settings/backup-management-card';
+import { UsersCard } from '@/components/settings/users-card';
 import {
   Building2,
   CalendarClock,
@@ -53,6 +54,11 @@ interface FormState {
   cutCostPerPass: string;
   edgeBandServiceCostMl: string;
   avgCutsPerSheet: string;
+  sawKerfMm: string;
+  trimMarginMm: string;
+  edgeBandThicknessMm: string;
+  minRemnantWidthMm: string;
+  minRemnantLengthMm: string;
   deliveryDaysCocina: string;
   deliveryDaysMaquila: string;
 }
@@ -76,6 +82,11 @@ function toForm(s: SettingsDTO): FormState {
     cutCostPerPass: String(s.cutCostPerPass ?? 0),
     edgeBandServiceCostMl: String(s.edgeBandServiceCostMl ?? 0),
     avgCutsPerSheet: String(s.avgCutsPerSheet ?? 25),
+    sawKerfMm: String(s.sawKerfMm ?? 4),
+    trimMarginMm: String(s.trimMarginMm ?? 10),
+    edgeBandThicknessMm: String(s.edgeBandThicknessMm ?? 1),
+    minRemnantWidthMm: String(s.minRemnantWidthMm ?? 400),
+    minRemnantLengthMm: String(s.minRemnantLengthMm ?? 600),
     deliveryDaysCocina: String(s.deliveryDaysCocina ?? 30),
     deliveryDaysMaquila: String(s.deliveryDaysMaquila ?? 7),
   };
@@ -156,6 +167,11 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     const cutCostPerPass = parseNum(form.cutCostPerPass, 0);
     const edgeBandServiceCostMl = parseNum(form.edgeBandServiceCostMl, 0);
     const avgCutsPerSheet = parseNum(form.avgCutsPerSheet, 25);
+    const sawKerfMm = parseNum(form.sawKerfMm, 4);
+    const trimMarginMm = parseNum(form.trimMarginMm, 10);
+    const edgeBandThicknessMm = parseNum(form.edgeBandThicknessMm, 1);
+    const minRemnantWidthMm = parseNum(form.minRemnantWidthMm, 400);
+    const minRemnantLengthMm = parseNum(form.minRemnantLengthMm, 600);
     const deliveryDaysCocina = parseNum(form.deliveryDaysCocina, 30);
     const deliveryDaysMaquila = parseNum(form.deliveryDaysMaquila, 7);
 
@@ -187,6 +203,14 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     }
     if (cutCostPerPass < 0 || edgeBandServiceCostMl < 0) {
       toast.error('Las tarifas de maquila no pueden ser negativas.');
+      return;
+    }
+    if (sawKerfMm < 0 || sawKerfMm > 20 || trimMarginMm < 0 || trimMarginMm > 100 || edgeBandThicknessMm < 0 || edgeBandThicknessMm > 10) {
+      toast.error('Los parámetros del optimizador fuera de rango (disco 0-20 mm, refilado 0-100 mm, cintilla 0-10 mm).');
+      return;
+    }
+    if (minRemnantWidthMm < 0 || minRemnantLengthMm < 0) {
+      toast.error('El umbral de retazo útil no puede ser negativo.');
       return;
     }
     for (const [label, v] of [['plazo de maquila', deliveryDaysMaquila], ['plazo de cocinas', deliveryDaysCocina]] as const) {
@@ -223,11 +247,17 @@ export default function SettingsTab({ onNavigate }: TabProps) {
           cutCostPerPass,
           edgeBandServiceCostMl,
           avgCutsPerSheet,
+          sawKerfMm,
+          trimMarginMm,
+          edgeBandThicknessMm,
+          minRemnantWidthMm: Math.round(minRemnantWidthMm),
+          minRemnantLengthMm: Math.round(minRemnantLengthMm),
           deliveryDaysCocina: Math.round(deliveryDaysCocina),
           deliveryDaysMaquila: Math.round(deliveryDaysMaquila),
         }),
       });
-      if (!res.ok) throw new Error('No se pudo guardar la configuración.');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'No se pudo guardar la configuración.');
       toast.success('Configuración guardada');
       await fetchCatalog();
     } catch (e) {
@@ -285,6 +315,9 @@ export default function SettingsTab({ onNavigate }: TabProps) {
 
           {/* Acabados y colores */}
           <FinishProfilesCard />
+
+          {/* Usuarios y accesos (solo ADMIN) */}
+          <UsersCard />
 
           {/* Datos de la empresa */}
           <Card>
@@ -543,6 +576,92 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                   Estima los cortes de una solicitud del portal (Σ tableros × promedio) hasta que la tienda capture
                   las pasadas reales
                 </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Optimización de corte */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <SlidersHorizontal className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                Optimización de corte
+              </CardTitle>
+              <CardDescription>
+                Parámetros con los que el optimizador arma los tableros en la pestaña Optimización;
+                cada pestaña permite ajustarlos por documento.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="sawKerfMm">Disco de sierra / kerf (mm)</Label>
+                <Input
+                  id="sawKerfMm"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.5"
+                  value={form.sawKerfMm}
+                  onChange={(e) => set('sawKerfMm', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">Material que desaparece en cada pasada</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="trimMarginMm">Refilado por lado (mm)</Label>
+                <Input
+                  id="trimMarginMm"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="1"
+                  value={form.trimMarginMm}
+                  onChange={(e) => set('trimMarginMm', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">Se recorta del perímetro de cada hoja</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edgeBandThicknessMm">Espesor de cintilla (mm)</Label>
+                <Input
+                  id="edgeBandThicknessMm"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.1"
+                  value={form.edgeBandThicknessMm}
+                  onChange={(e) => set('edgeBandThicknessMm', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">Se descuenta del crudo de piezas con canto</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="minRemnantWidthMm">Retazo útil · ancho mín. (mm)</Label>
+                <Input
+                  id="minRemnantWidthMm"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  step="10"
+                  value={form.minRemnantWidthMm}
+                  onChange={(e) => set('minRemnantWidthMm', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">Lo que se regresa al almacén no cuenta como merma</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="minRemnantLengthMm">Retazo útil · largo mín. (mm)</Label>
+                <Input
+                  id="minRemnantLengthMm"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  step="10"
+                  value={form.minRemnantLengthMm}
+                  onChange={(e) => set('minRemnantLengthMm', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">Ej. 600 × 400 mm en cualquier orientación</p>
               </div>
             </CardContent>
           </Card>

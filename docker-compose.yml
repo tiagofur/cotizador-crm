@@ -10,9 +10,14 @@ services:
     volumes:
       - ./db:/app/db
       - ./upload:/app/upload
+      - ./backups:/app/backups
+      # Imágenes de muebles que sube el admin (el resto de public/ viene en la imagen)
+      - ./public/uploads/muebles:/app/public/uploads/muebles
     environment:
       - DATABASE_URL=file:../db/custom.db
       - NODE_ENV=production
+      # Fechas de PDF/Excel y folios en hora de la fábrica, esté donde esté el servidor
+      - TZ=America/Mexico_City
     restart: unless-stopped
     # Seguridad
     security_opt:
@@ -37,11 +42,13 @@ services:
       - dev_node_modules:/app/node_modules
       - ./db:/app/db
       - ./upload:/app/upload
+      - ./backups:/app/backups
     working_dir: /app
     environment:
       - DATABASE_URL=file:../db/custom.db
       - NODE_ENV=development
       - WATCHPACK_POLLING=true
+      - TZ=America/Mexico_City
     command: >
       sh -c '
         echo "📦 Instalando dependencias..." &&

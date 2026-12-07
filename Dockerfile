@@ -59,8 +59,9 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 # Copy prisma schema (needed at runtime for DB push if needed)
 COPY --from=builder /app/prisma ./prisma
 
-# Create directories for persistent data
-RUN mkdir -p db upload && \
+# Create directories for persistent data (public/uploads/muebles: imágenes que sube el admin;
+# va aparte de las de catálogo para poder montarla como volumen sin taparlas)
+RUN mkdir -p db upload public/uploads/muebles && \
     chown -R appuser:appuser /app
 
 # Switch to non-root user

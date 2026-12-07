@@ -56,3 +56,13 @@ server.log
 *.db-shm
 *.db-wal
 
+# Base de datos operativa y respaldos: datos de clientes, nunca en el repositorio
+*.db
+/backups/
+
+
+# Imágenes de muebles que sube el admin en desarrollo: son datos, no código
+/public/uploads/muebles/
+
+# Configuración local de la herramienta ZCode
+.zcode/

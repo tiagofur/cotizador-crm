@@ -229,7 +229,8 @@ export function BackupManagementCard() {
             </p>
           ) : (
             <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 text-xs">
-              {snapshots.slice(0, 10).map((snap) => (
+              {/* Sin slice: la retención guarda 20 snapshots y todos deben poder restaurarse */}
+              {snapshots.map((snap) => (
                 <div
                   key={snap.filename}
                   className="flex items-center justify-between p-2 rounded-md bg-stone-50 border border-stone-200 hover:bg-stone-100/70 transition-colors"

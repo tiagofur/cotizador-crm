@@ -12,11 +12,30 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(settings);
 }
 
+class SettingsValidationError extends Error {}
+
+/** Número dentro de un rango; vacío = no tocar. Con estos parámetros se calcula cada precio:
+ *  un cero o un texto colado dejarían cotizaciones en $0. */
+function numberIn(
+  body: Record<string, unknown>,
+  key: string,
+  min: number,
+  max: number,
+  label: string
+): number | undefined {
+  if (body[key] === undefined || body[key] === null || body[key] === '') return undefined;
+  const n = Number(body[key]);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new SettingsValidationError(`${label} debe ser un número entre ${min} y ${max}`);
+  }
+  return n;
+}
+
 export async function PUT(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN');
   if (denied) return denied;
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
     const settings = await db.settings.update({
       where: { id: 'default' },
       data: {
@@ -24,12 +43,18 @@ export async function PUT(req: NextRequest) {
         companyPhone: body.companyPhone !== undefined ? body.companyPhone : undefined,
         companyEmail: body.companyEmail !== undefined ? body.companyEmail : undefined,
         companyAddress: body.companyAddress !== undefined ? body.companyAddress : undefined,
-        saleFactor: body.saleFactor !== undefined ? Number(body.saleFactor) : undefined,
-        ivaRate: body.ivaRate !== undefined ? Number(body.ivaRate) : undefined,
-        distributorDiscount: body.distributorDiscount !== undefined ? Number(body.distributorDiscount) : undefined,
-        laborPerUnit: body.laborPerUnit !== undefined ? Number(body.laborPerUnit) : undefined,
-        countertopMultipleM: body.countertopMultipleM !== undefined ? Number(body.countertopMultipleM) : undefined,
-        countertopFactor: body.countertopFactor !== undefined ? Number(body.countertopFactor) : undefined,
+        saleFactor: numberIn(body, 'saleFactor', 0.01, 100, 'El factor de venta'),
+        ivaRate: numberIn(body, 'ivaRate', 0, 1, 'El IVA (en decimal; 16% = 0.16)'),
+        distributorDiscount: numberIn(
+          body,
+          'distributorDiscount',
+          0,
+          1,
+          'El descuento de distribuidor (en decimal; 35% = 0.35)'
+        ),
+        laborPerUnit: numberIn(body, 'laborPerUnit', 0, 1000000, 'La mano de obra por unidad'),
+        countertopMultipleM: numberIn(body, 'countertopMultipleM', 0.01, 100, 'El múltiplo de cubierta'),
+        countertopFactor: numberIn(body, 'countertopFactor', 0.01, 100, 'El multiplicador de cubierta'),
         currency: body.currency !== undefined ? String(body.currency) : undefined,
         stalledThresholdDays:
           body.stalledThresholdDays !== undefined
@@ -57,10 +82,21 @@ export async function PUT(req: NextRequest) {
           body.deliveryDaysMaquila !== undefined
             ? Math.max(0, Math.min(365, Math.round(Number(body.deliveryDaysMaquila) || 0)))
             : undefined,
+        sawKerfMm: body.sawKerfMm !== undefined ? Math.max(0, Math.min(20, Number(body.sawKerfMm) || 0)) : undefined,
+        trimMarginMm: body.trimMarginMm !== undefined ? Math.max(0, Math.min(100, Number(body.trimMarginMm) || 0)) : undefined,
+        edgeBandThicknessMm:
+          body.edgeBandThicknessMm !== undefined ? Math.max(0, Math.min(10, Number(body.edgeBandThicknessMm) || 0)) : undefined,
+        minRemnantWidthMm:
+          body.minRemnantWidthMm !== undefined ? Math.max(0, Math.min(2000, Number(body.minRemnantWidthMm) || 0)) : undefined,
+        minRemnantLengthMm:
+          body.minRemnantLengthMm !== undefined ? Math.max(0, Math.min(3000, Number(body.minRemnantLengthMm) || 0)) : undefined,
       },
     });
     return NextResponse.json(settings);
-  } catch {
-    return NextResponse.json({ error: 'Error al guardar configuración' }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof SettingsValidationError ? e.message : 'Error al guardar configuración' },
+      { status: 400 }
+    );
   }
 }

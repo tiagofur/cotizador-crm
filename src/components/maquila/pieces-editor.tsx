@@ -12,8 +12,19 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import type { MaterialDTO } from '@/lib/types';
 import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 
 /** Fila del editor: números como texto para captura intermedia */
@@ -53,9 +64,44 @@ interface PiecesEditorProps {
   onChange: (pieces: PieceDraft[]) => void;
 }
 
+interface MaterialChange {
+  index: number;
+  fromId: string;
+  toId: string;
+}
+
 export default function PiecesEditor({ pieces, materials, onChange }: PiecesEditorProps) {
+  const [pendingMaterial, setPendingMaterial] = useState<MaterialChange | null>(null);
+
   const set = (i: number, patch: Partial<PieceDraft>) =>
     onChange(pieces.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
+
+  const changeMaterial = (i: number, toId: string) => {
+    const fromId = pieces[i]?.materialId ?? '';
+    if (toId === fromId) return;
+    // Si otras piezas usan el mismo material anterior, preguntar si se cambian todas.
+    const others = pieces.filter((p, idx) => idx !== i && p.materialId === fromId).length;
+    if (fromId !== '' && others > 0) {
+      setPendingMaterial({ index: i, fromId, toId });
+      return;
+    }
+    set(i, { materialId: toId });
+  };
+
+  /** SÍ: cambia la pieza editada y todas las que tenían el material anterior. */
+  const applyMaterialToAll = () => {
+    if (!pendingMaterial) return;
+    const { fromId, toId } = pendingMaterial;
+    onChange(pieces.map((p) => (p.materialId === fromId ? { ...p, materialId: toId } : p)));
+    setPendingMaterial(null);
+  };
+
+  /** NO: cambia solo la pieza editada. */
+  const applyMaterialToOne = () => {
+    if (!pendingMaterial) return;
+    onChange(pieces.map((p, idx) => (idx === pendingMaterial.index ? { ...p, materialId: pendingMaterial.toId } : p)));
+    setPendingMaterial(null);
+  };
 
   const remove = (i: number) => onChange(pieces.filter((_, idx) => idx !== i));
 
@@ -164,7 +210,7 @@ export default function PiecesEditor({ pieces, materials, onChange }: PiecesEdit
                     <td className="px-1 py-1.5 min-w-[170px]">
                       <select
                         value={p.materialId}
-                        onChange={(e) => set(i, { materialId: e.target.value })}
+                        onChange={(e) => changeMaterial(i, e.target.value)}
                         aria-label={`Material de la pieza ${i + 1}`}
                         className="h-8 w-full rounded-md border border-stone-200 bg-white px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       >
@@ -249,6 +295,39 @@ export default function PiecesEditor({ pieces, materials, onChange }: PiecesEdit
           </Badge>
         )}
       </div>
+
+      <AlertDialog open={!!pendingMaterial} onOpenChange={(o) => !o && setPendingMaterial(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Cambiar el material en todas las piezas?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {(() => {
+                if (!pendingMaterial) return null;
+                const fromName = materialById.get(pendingMaterial.fromId)?.name ?? 'material anterior';
+                const toName = pendingMaterial.toId === ''
+                  ? 'sin material'
+                  : (materialById.get(pendingMaterial.toId)?.name ?? 'material nuevo');
+                const count = pieces.filter((p) => p.materialId === pendingMaterial.fromId).length;
+                return (
+                  <>
+                    Hay {count} {count === 1 ? 'pieza' : 'piezas'} con «{fromName}». ¿Quieres
+                    cambiarlas todas a «{toName}»? Si eliges «Solo esta», solo se cambiará la
+                    pieza {pendingMaterial.index + 1}.
+                  </>
+                );
+              })()}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={applyMaterialToOne} className="border-stone-200">
+              No, solo esta
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={applyMaterialToAll}>
+              Sí, cambiar todas
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

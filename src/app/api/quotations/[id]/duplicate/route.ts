@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { createQuotationFromInput } from '@/lib/server/queries';
 
 type Params = { params: Promise<{ id: string }> };
-const quotationInclude = { items: true, maquilaLines: true, countertopMaterial: true };
+const quotationInclude = { items: true, maquilaLines: true, maquilaPieces: true, countertopMaterial: true };
 
 export async function POST(_req: NextRequest, { params }: Params) {
   const denied = await requireRole(_req, 'ADMIN', 'TIENDA');
@@ -36,7 +36,7 @@ export async function POST(_req: NextRequest, { params }: Params) {
         : original.items
             .filter((i) => i.furnitureId)
             .map((i) => ({ furnitureId: i.furnitureId as string, qty: i.qty })),
-      // La copia de maquila recotiza con costos y tarifas vigentes
+      // La copia de maquila recotiza con costos y tarifas vigentes, conservando sus hojas y pasadas
       maquilaLines: esMaquila
         ? original.maquilaLines.map((l) => ({
             materialId: l.materialId,
@@ -45,7 +45,25 @@ export async function POST(_req: NextRequest, { params }: Params) {
             notes: l.notes,
           }))
         : undefined,
+      // El despiece del cliente va con la copia: sin las piezas no se podría optimizar el corte
+      maquilaPieces: esMaquila
+        ? original.maquilaPieces.map((p) => ({
+            name: p.name,
+            qty: p.qty,
+            length: p.length,
+            width: p.width,
+            materialId: p.materialId,
+            grain: p.grain,
+            bandL1: p.bandL1,
+            bandL2: p.bandL2,
+            bandA1: p.bandA1,
+            bandA2: p.bandA2,
+            notes: p.notes,
+          }))
+        : undefined,
       cutQty: esMaquila ? original.cutQty : undefined,
+      cutsAreReal: esMaquila ? !original.cutsEstimated : undefined,
+      sheetsEstimated: esMaquila ? !!original.sheetsEstimated : undefined,
       cutCostPerPass: esMaquila ? original.cutUnitCost : undefined,
       edgeBandServiceCostMl: esMaquila ? original.edgeBandUnitCost : undefined,
     });

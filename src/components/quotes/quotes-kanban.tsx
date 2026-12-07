@@ -1,12 +1,16 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import type { Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { useAppStore, profileOf } from '@/lib/store';
+import { dropProblem, isDeliveryOverdue, isEditable } from '@/lib/quotation-status';
+import { waPhone } from '@/lib/crm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { money, formatDate, num } from '@/lib/format';
 import {
+  Ban,
   Clock,
   Inbox,
   Send,
@@ -22,9 +26,9 @@ import {
   Loader2,
   User,
   CalendarClock,
+  XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { waPhone } from '@/components/crm/whatsapp-template-dialog';
 
 export interface QuotesKanbanProps {
   quotations: QuotationDTO[];
@@ -122,6 +126,41 @@ const SOLICITUD_COLUMN: ColumnDef = {
   dot: 'bg-indigo-500',
 };
 
+/* Ventas de distribuidores esperando revisión de la fábrica (se muestra solo si hay) */
+const POR_APROBAR_COLUMN: ColumnDef = {
+  status: 'POR_APROBAR',
+  label: 'Por aprobar',
+  sublabel: 'Venta de distribuidor',
+  icon: Inbox,
+  border: 'border-violet-300',
+  headerBg: 'bg-violet-50',
+  text: 'text-violet-800',
+  dot: 'bg-violet-500',
+};
+
+/* Documentos que cerraron sin venta: la columna aparece solo cuando hay alguno */
+const RECHAZADA_COLUMN: ColumnDef = {
+  status: 'RECHAZADA',
+  label: 'Rechazada',
+  sublabel: 'El cliente no aceptó',
+  icon: XCircle,
+  border: 'border-rose-300',
+  headerBg: 'bg-rose-50',
+  text: 'text-rose-800',
+  dot: 'bg-rose-500',
+};
+
+const CANCELADA_COLUMN: ColumnDef = {
+  status: 'CANCELADA',
+  label: 'Cancelada',
+  sublabel: 'Se dio de baja',
+  icon: Ban,
+  border: 'border-stone-300',
+  headerBg: 'bg-stone-100',
+  text: 'text-stone-600',
+  dot: 'bg-stone-400',
+};
+
 function FinishPill({ finish }: { finish: Finish }) {
   const catalog = useAppStore((st) => st.catalog);
   const profile = profileOf(catalog, finish);
@@ -156,15 +195,20 @@ export default function QuotesKanban({
   const [dragOverStatus, setDragOverStatus] = useState<QuotationStatus | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
 
-  const haySolicitudes = quotations.some((q) => q.status === 'SOLICITUD');
   const lifecycleColumns = [
-    ...(haySolicitudes ? [SOLICITUD_COLUMN] : []),
+    ...(quotations.some((q) => q.status === 'POR_APROBAR') ? [POR_APROBAR_COLUMN] : []),
+    ...(quotations.some((q) => q.status === 'SOLICITUD') ? [SOLICITUD_COLUMN] : []),
     ...LIFECYCLE_COLUMNS,
+    ...(quotations.some((q) => q.status === 'RECHAZADA') ? [RECHAZADA_COLUMN] : []),
+    ...(quotations.some((q) => q.status === 'CANCELADA') ? [CANCELADA_COLUMN] : []),
   ];
+  /* Tarjeta en arrastre: con ella se decide qué columnas la aceptan */
+  const dragged = draggedQuoteId ? quotations.find((q) => q.id === draggedQuoteId) ?? null : null;
 
   // Agrupar cotizaciones por estado del ciclo de vida
   const columns = useMemo(() => {
     const res: Record<string, QuotationDTO[]> = {
+      POR_APROBAR: [],
       SOLICITUD: [],
       BORRADOR: [],
       ENVIADA: [],
@@ -186,29 +230,28 @@ export default function QuotesKanban({
     return res;
   }, [quotations]);
 
-  // Manejar el soltado de una tarjeta en una columna
+  // Soltar una tarjeta: a «En Producción» sin pedido se convierte; a otra columna cambia de estado
   async function handleDrop(targetStatus: QuotationStatus) {
-    if (!draggedQuoteId) return;
     const qt = quotations.find((q) => q.id === draggedQuoteId);
-    if (!qt || qt.status === targetStatus) {
-      setDraggedQuoteId(null);
-      setDragOverStatus(null);
+    setDraggedQuoteId(null);
+    setDragOverStatus(null);
+    if (!qt || qt.status === targetStatus) return;
+    // Misma regla que el servidor: se avisa aquí por qué no procede en vez de fallar arriba
+    const problem = dropProblem(qt, targetStatus);
+    if (problem) {
+      toast.error(`${qt.folio}: ${problem}`);
       return;
     }
-
     setIsUpdating(true);
     try {
       if (targetStatus === 'PRODUCCION' && !qt.orderCode) {
-        // Al soltar en En Producción sin código de pedido: convertir en pedido
+        // Para una venta de distribuidor este paso ES la aprobación
         await onConvertToOrder(qt);
       } else {
-        // Cambio ordinario de estado
         await onStatusChange(qt, targetStatus);
       }
     } finally {
       setIsUpdating(false);
-      setDraggedQuoteId(null);
-      setDragOverStatus(null);
     }
   }
 
@@ -237,15 +280,17 @@ export default function QuotesKanban({
           const colQuotes = columns[col.status] ?? [];
           const Icon = col.icon;
           const totalVal = colQuotes.reduce((acc, q) => acc + q.totalWithIva, 0);
-          const isOver = dragOverStatus === col.status;
+          /* Mientras se arrastra, solo se resalta la columna si acepta esa tarjeta */
+          const accepts = !!dragged && dragged.status !== col.status && !dropProblem(dragged, col.status);
+          const isOver = accepts && dragOverStatus === col.status;
 
           return (
             <div
               key={col.status}
               onDragOver={(e) => {
                 e.preventDefault();
-                e.dataTransfer.dropEffect = 'move';
-                if (dragOverStatus !== col.status) setDragOverStatus(col.status);
+                e.dataTransfer.dropEffect = accepts ? 'move' : 'none';
+                if (accepts && dragOverStatus !== col.status) setDragOverStatus(col.status);
               }}
               onDragLeave={(e) => {
                 if (e.currentTarget.contains(e.relatedTarget as Node)) return;
@@ -299,10 +344,7 @@ export default function QuotesKanban({
                     const esMaquila = qt.kind === 'MAQUILA';
                     const canWhatsApp = waPhone(qt.clientPhone);
                     const entrega = qt.estimatedDeliveryAt ? new Date(qt.estimatedDeliveryAt) : null;
-                    const atrasada =
-                      entrega &&
-                      entrega.getTime() < Date.now() &&
-                      !['ENTREGADA', 'CANCELADA'].includes(qt.status);
+                    const atrasada = isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status);
 
                     return (
                       <div
@@ -453,18 +495,21 @@ export default function QuotesKanban({
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEdit(qt);
-                              }}
-                              title="Editar cotización"
-                              className="h-6 w-6 text-stone-500 hover:text-stone-800 hover:bg-stone-100"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
+                            {/* Solo lo editable se abre en el editor: lo demás se revisa con el ojo */}
+                            {isEditable(qt) && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onEdit(qt);
+                                }}
+                                title={qt.orderCode ? 'Editar (crea revisión)' : 'Editar cotización'}
+                                className="h-6 w-6 text-stone-500 hover:text-stone-800 hover:bg-stone-100"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
                           </div>
 
                           <Button

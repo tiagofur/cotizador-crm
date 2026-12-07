@@ -14,7 +14,7 @@ const HEADERS = ['Nombre', 'Cantidad', 'Largo (mm)', 'Ancho (mm)', 'Material', '
 
 /* ---------- GET: plantilla descargable ---------- */
 export async function GET(req: NextRequest) {
-  const denied = await requireRole(req, 'ADMIN', 'TIENDA', 'CLIENTE');
+  const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
 
   const materials = await db.material.findMany({
@@ -138,7 +138,7 @@ const HEADER_MAP: Record<string, string> = {
 };
 
 export async function POST(req: NextRequest) {
-  const denied = await requireRole(req, 'ADMIN', 'TIENDA', 'CLIENTE');
+  const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
   try {
     const form = await req.formData();

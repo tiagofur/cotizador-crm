@@ -39,7 +39,9 @@ export function pieceArea(p: MaquilaPieceLike): number {
 }
 
 /** Metros lineales de cintilla de la pieza: L1/L2 suman el largo, A1/A2 el ancho */
-export function pieceBandMl(p: MaquilaPieceLike): number {
+export function pieceBandMl(
+  p: Pick<MaquilaPieceLike, 'qty' | 'length' | 'width' | 'bandL1' | 'bandL2' | 'bandA1' | 'bandA2'>
+): number {
   const ml =
     (p.bandL1 ? p.length : 0) +
     (p.bandL2 ? p.length : 0) +

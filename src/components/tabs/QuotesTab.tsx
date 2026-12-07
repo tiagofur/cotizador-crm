@@ -11,11 +11,18 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore, settingsLike, profileOf } from '@/lib/store';
 import type { ClientDTO, Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
-import { Inbox, TriangleAlert } from 'lucide-react';
+import { Inbox, TriangleAlert, Store } from 'lucide-react';
 import { COTIZACION_STATUSES, PEDIDO_STATUSES, STATUS_LABELS } from '@/lib/types';
+import {
+  conversionProblem,
+  isDeliveryOverdue,
+  isEditable,
+  statusOptions,
+} from '@/lib/quotation-status';
+import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
 import QuotesKanban from '@/components/quotes/quotes-kanban';
-import { money, num, formatDate, dims } from '@/lib/format';
+import { money, num, formatDate, dims, toDateInput } from '@/lib/format';
 import { toast } from 'sonner';
 import {
   Calculator,
@@ -23,6 +30,7 @@ import {
   Copy,
   FileSpreadsheet,
   FileText,
+  Layers,
   LayoutList,
   Loader2,
   MessageCircle,
@@ -98,7 +106,22 @@ const STATUS_DOT: Record<QuotationStatus, string> = {
   TERMINADO: 'bg-brand-600',
   ENTREGADA: 'bg-emerald-600',
   RECHAZADA: 'bg-red-500',
+  POR_APROBAR: 'bg-violet-500',
   CANCELADA: 'bg-stone-600',
+};
+
+/** Etiqueta fija para documentos cuyo estado no se mueve a mano (proyectos de distribuidor) */
+const STATUS_BADGE: Record<QuotationStatus, string> = {
+  SOLICITUD: 'border border-indigo-200 bg-indigo-50 text-indigo-800',
+  BORRADOR: 'border border-stone-200 bg-stone-100 text-stone-700',
+  ENVIADA: 'border border-amber-200 bg-amber-50 text-amber-800',
+  ACEPTADA: 'border border-emerald-200 bg-emerald-50 text-emerald-800',
+  PRODUCCION: 'border border-orange-200 bg-orange-50 text-orange-800',
+  TERMINADO: 'border border-brand-200 bg-brand-50 text-brand-700',
+  ENTREGADA: 'border border-emerald-200 bg-emerald-50 text-emerald-800',
+  RECHAZADA: 'border border-red-200 bg-red-50 text-red-700',
+  POR_APROBAR: 'border border-violet-200 bg-violet-50 text-violet-800',
+  CANCELADA: 'border border-stone-200 bg-stone-100 text-stone-600',
 };
 
 function FinishBadge({ finish }: { finish: Finish }) {
@@ -127,6 +150,34 @@ function MaquilaBadge() {
   );
 }
 
+/** Proyecto vendido por un distribuidor: identifica su origen en la tabla/tablero */
+function DistribuidorBadge() {
+  return (
+    <Badge className="bg-violet-100 text-violet-800 border border-violet-200 hover:bg-violet-100 font-medium">
+      Distribuidor
+    </Badge>
+  );
+}
+
+/** Documento con despiece optimizable: maquila con piezas o cocina con muebles */
+function hasDespiece(q: QuotationDTO): boolean {
+  return q.kind === 'MAQUILA' ? q.maquilaPieces.length > 0 : q.items.length > 0;
+}
+
+/** Cómo se nombra el documento y su contenido en la confirmación de borrado (una maquila
+ *  cuenta líneas de material, no partidas de mueble) */
+function describeForDelete(qt: QuotationDTO | null): { documento: string; partidas: string } {
+  if (!qt) return { documento: '', partidas: '' };
+  const documento = qt.orderCode ? `el pedido ${qt.orderCode} (${qt.folio})` : `la cotización ${qt.folio}`;
+  const partidas =
+    qt.kind === 'MAQUILA'
+      ? `${qt.maquilaLines.length} ${qt.maquilaLines.length === 1 ? 'línea' : 'líneas'} de material${
+          qt.maquilaPieces.length > 0 ? ` y sus ${qt.maquilaPieces.length} piezas de despiece` : ''
+        }`
+      : `${qt.items.length} ${qt.items.length === 1 ? 'línea' : 'líneas'}`;
+  return { documento, partidas };
+}
+
 export default function QuotesTab({ onNavigate }: TabProps) {
   const catalog = useAppStore((s) => s.catalog);
   const quotations = useAppStore((s) => s.quotations);
@@ -134,7 +185,11 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const fetchClients = useAppStore((s) => s.fetchClients);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const setEditingQuotation = useAppStore((st) => st.setEditingQuotation);
+  const setOptimizationTargetId = useAppStore((st) => st.setOptimizationTargetId);
   const loading = useAppStore((s) => s.loadingQuotations);
+  /* Borrar documentos es de ADMIN; TIENDA opera el resto del flujo */
+  const { user } = useSession();
+  const isAdmin = user?.role === 'ADMIN';
 
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'cotizaciones' | 'pedidos'>('cotizaciones');
@@ -192,20 +247,29 @@ export default function QuotesTab({ onNavigate }: TabProps) {
 
   /* Detalle completo con bitácora de revisiones */
   const [detailFull, setDetailFull] = useState<QuotationDTO | null>(null);
+  const [detailError, setDetailError] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   useEffect(() => {
-    setDetailFull(null);
-    if (!detailId) return;
     let alive = true;
-    void fetch(`/api/quotations/${detailId}`)
-      .then((r) => r.json())
-      .then((d: QuotationDTO) => {
+    setDetailFull(null);
+    setDetailError(false);
+    if (!detailId) return;
+    void fetch(`/api/quotations/${detailId}`, { cache: 'no-store' })
+      .then(async (r) => {
+        if (!r.ok) throw new Error('Error al cargar el detalle');
+        return (await r.json()) as QuotationDTO;
+      })
+      .then((d) => {
         if (alive) setDetailFull(d);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Sin revisiones cargadas el detalle sigue siendo útil: se ofrece reintentar
+        if (alive) setDetailError(true);
+      });
     return () => {
       alive = false;
     };
-  }, [detailId, quotations]);
+  }, [detailId, detailAttempt]);
   const revisions = detailFull?.revisions ?? [];
 
   /* Desglose maquila para el diálogo de detalle */
@@ -230,7 +294,12 @@ export default function QuotesTab({ onNavigate }: TabProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        // El servidor explica la regla que impide el cambio (p. ej. cortes aún estimados)
+        toast.error(data?.error ?? `No se pudo actualizar el estado de ${qt.folio}`);
+        return;
+      }
       await fetchQuotations();
       toast.success(`${qt.folio} → ${STATUS_LABELS[status]}`);
     } catch {
@@ -244,11 +313,11 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const [deliveryDraft, setDeliveryDraft] = useState('');
   useEffect(() => {
     const d = quotations.find((q) => q.id === detailId);
-    setDeliveryDraft(d?.estimatedDeliveryAt ? d.estimatedDeliveryAt.slice(0, 10) : '');
+    setDeliveryDraft(d?.estimatedDeliveryAt ? toDateInput(d.estimatedDeliveryAt) : '');
   }, [detailId, quotations]);
   async function updateDelivery(dateStr: string) {
     if (!detail) return;
-    const prev = detail.estimatedDeliveryAt ? detail.estimatedDeliveryAt.slice(0, 10) : '';
+    const prev = detail.estimatedDeliveryAt ? toDateInput(detail.estimatedDeliveryAt) : '';
     setDeliveryDraft(dateStr);
     if (dateStr === prev) return;
     try {
@@ -257,8 +326,12 @@ export default function QuotesTab({ onNavigate }: TabProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ estimatedDeliveryAt: dateStr || null }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || 'No se pudo actualizar la fecha de entrega');
+        setDeliveryDraft(prev);
+        return;
+      }
       await fetchQuotations();
       toast.success(dateStr ? `Entrega de ${detail.folio}: ${formatDate(dateStr)}` : `Entrega de ${detail.folio} sin fecha`);
     } catch {
@@ -287,12 +360,14 @@ export default function QuotesTab({ onNavigate }: TabProps) {
     setDeleting(true);
     try {
       const res = await fetch(`/api/quotations/${deleteTarget.id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'No se pudo eliminar la cotización');
       toast.success(`Cotización ${deleteTarget.folio} eliminada`);
       setDeleteTarget(null);
-      await fetchQuotations();
-    } catch {
-      toast.error('No se pudo eliminar la cotización');
+      // Al borrarse se va también su nota del historial del cliente: el CRM se refresca
+      await Promise.all([fetchQuotations(), fetchClients()]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo eliminar la cotización');
     } finally {
       setDeleting(false);
     }
@@ -301,27 +376,16 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   async function generateOrder(qt: QuotationDTO) {
     setOrderingId(qt.id);
     try {
-      // Si la cotización está en BORRADOR o ENVIADA, pasarla a ACEPTADA para cumplir la regla del backend
-      if (qt.status === 'BORRADOR' || qt.status === 'ENVIADA') {
-        const patchRes = await fetch(`/api/quotations/${qt.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'ACEPTADA' }),
-        });
-        if (!patchRes.ok) {
-          toast.error('No se pudo actualizar el estado previo a pedido');
-          return;
-        }
-      }
-
+      // En una sola petición el servidor valida el estado y crea el pedido En Producción
       const res = await fetch(`/api/quotations/${qt.id}/order`, { method: 'POST' });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        toast.error((data as { error?: string })?.error || 'No se pudo generar el pedido');
+        toast.error((data as { error?: string } | null)?.error || 'No se pudo generar el pedido');
         return;
       }
       toast.success(`Pedido ${data.orderCode} generado para ${qt.folio}`);
-      await fetchQuotations();
+      // El cliente del CRM queda como Ganado: la lista del CRM también se refresca
+      await Promise.all([fetchQuotations(), fetchClients()]);
     } catch {
       toast.error('No se pudo generar el pedido');
     } finally {
@@ -543,19 +607,21 @@ export default function QuotesTab({ onNavigate }: TabProps) {
             {filtered.length === 0 && (
               <TableRow>
                 <TableCell colSpan={9} className="py-12 text-center text-stone-500">
-                  {view === 'pedidos'
-                    ? 'Aún no hay pedidos. Convierte una cotización aceptada con «Convertir en pedido».'
-                    : 'Sin resultados para tu búsqueda.'}
+                  {visible.length > 0
+                    ? 'Sin resultados para tu búsqueda.'
+                    : view === 'pedidos'
+                      ? 'Aún no hay pedidos. Convierte una cotización con «Convertir en pedido».'
+                      : 'Aún no hay cotizaciones. Crea la primera en Cocinas o en Maquila.'}
                 </TableCell>
               </TableRow>
             )}
             {filtered.map((qt) => {
               const units = qt.items.reduce((acc, it) => acc + it.qty, 0);
               const entrega = qt.estimatedDeliveryAt ? new Date(qt.estimatedDeliveryAt) : null;
-              const entregaVencida =
-                entrega &&
-                entrega.getTime() < Date.now() &&
-                !['ENTREGADA', 'CANCELADA'].includes(qt.status);
+              const entregaVencida = isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status);
+              // Estados que este documento puede tomar a mano; vacío = etiqueta fija (proyecto de distribuidor)
+              const statusOpts = statusOptions(qt);
+              const noConvierte = qt.orderCode ? null : conversionProblem(qt);
               return (
                 <TableRow key={qt.id} className="border-b border-stone-100 hover:bg-stone-50/60">
                   <TableCell>
@@ -587,9 +653,20 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                     </span>
                   </TableCell>
                   <TableCell>
-                    {qt.kind === 'MAQUILA' ? <MaquilaBadge /> : <FinishBadge finish={qt.finish} />}
+                    <div className="flex items-center gap-1.5">
+                      {qt.kind === 'MAQUILA' ? <MaquilaBadge /> : <FinishBadge finish={qt.finish} />}
+                      {qt.source === 'DISTRIBUIDOR' && <DistribuidorBadge />}
+                    </div>
                   </TableCell>
                   <TableCell>
+                    {statusOpts.length === 0 ? (
+                      <Badge
+                        variant="secondary"
+                        className={cn('h-8 rounded-full px-2.5 text-xs font-medium', STATUS_BADGE[qt.status])}
+                        >
+                        {STATUS_LABELS[qt.status]}
+                      </Badge>
+                    ) : (
                     <Select
                       value={qt.status}
                       onValueChange={(v) => updateStatus(qt, v as QuotationStatus)}
@@ -614,13 +691,14 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {(isPedido(qt) ? PEDIDO_STATUSES : COTIZACION_STATUSES).map((st) => (
+                        {statusOpts.map((st) => (
                           <SelectItem key={st} value={st}>
                             {STATUS_LABELS[st]}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {entrega ? (
@@ -695,7 +773,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                             Excel producción
                           </DropdownMenuItem>
                         )}
-                        {['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA', 'PRODUCCION', 'EN_CORTE', 'TERMINADO'].includes(qt.status) && (
+                        {isEditable(qt) && (
                           <DropdownMenuItem
                             onSelect={() => {
                               setEditingQuotation(qt);
@@ -706,16 +784,36 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                             {qt.orderCode ? 'Editar (crea revisión)' : 'Editar'}
                           </DropdownMenuItem>
                         )}
+                        {hasDespiece(qt) && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setOptimizationTargetId(qt.id);
+                              onNavigate?.('optimizacion');
+                            }}
+                          >
+                            <Layers className="text-amber-600" aria-hidden />
+                            Optimizar corte
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuSeparator />
                         {!qt.orderCode && (
-                          <DropdownMenuItem onSelect={() => void generateOrder(qt)} disabled={orderingId === qt.id}>
-                            {orderingId === qt.id ? (
-                              <Loader2 className="animate-spin" aria-hidden />
-                            ) : (
-                              <PackageCheck aria-hidden />
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => void generateOrder(qt)}
+                              disabled={!!noConvierte || orderingId === qt.id}
+                            >
+                              {orderingId === qt.id ? (
+                                <Loader2 className="animate-spin" aria-hidden />
+                              ) : (
+                                <PackageCheck aria-hidden />
+                              )}
+                              Convertir en pedido
+                            </DropdownMenuItem>
+                            {/* Deshabilitado con el motivo a la vista: así se sabe qué falta sin adivinar */}
+                            {noConvierte && (
+                              <p className="px-2 py-1 text-[11px] leading-snug text-stone-500">{noConvierte}</p>
                             )}
-                            Convertir en pedido
-                          </DropdownMenuItem>
+                          </>
                         )}
                         {qt.orderCode && (
                           <DropdownMenuItem disabled>
@@ -729,16 +827,20 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                           ) : (
                             <Copy aria-hidden />
                           )}
-                          Duplicar
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onSelect={() => setDeleteTarget(qt)}
-                          className="text-red-600 focus:text-red-600 focus:bg-red-50"
-                        >
-                          <Trash2 aria-hidden />
-                          Eliminar
-                        </DropdownMenuItem>
+                        Duplicar
+                      </DropdownMenuItem>
+                        {isAdmin && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onSelect={() => setDeleteTarget(qt)}
+                              className="text-red-600 focus:text-red-600 focus:bg-red-50"
+                            >
+                              <Trash2 aria-hidden />
+                              Eliminar
+                            </DropdownMenuItem>
+                          </>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </TableCell>
@@ -772,6 +874,12 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                       Portal
                     </span>
                   )}
+                  {detail.source === 'DISTRIBUIDOR' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2.5 py-0.5 text-xs font-medium text-violet-800">
+                      <Store className="w-3 h-3" aria-hidden />
+                      Distribuidor
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 border border-stone-200 px-2.5 py-0.5 text-xs font-medium text-stone-700">
                     <span
                       className={cn('h-2 w-2 rounded-full', STATUS_DOT[detail.status])}
@@ -802,13 +910,23 @@ export default function QuotesTab({ onNavigate }: TabProps) {
               {/* Datos del cliente */}
               <div className="grid gap-2 sm:grid-cols-2 rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm">
                 <div>
-                  <p className="text-[11px] uppercase tracking-wide text-stone-400">Cliente</p>
+                  <p className="text-[11px] uppercase tracking-wide text-stone-400">
+                    {detail.source === 'DISTRIBUIDOR' ? 'Distribuidor' : 'Cliente'}
+                  </p>
                   <p className="font-medium">{detail.clientName}</p>
                 </div>
                 <div className="space-y-0.5 text-xs text-stone-600">
                   {detail.clientPhone && <p>Tel: {detail.clientPhone}</p>}
                   {detail.clientEmail && <p>Correo: {detail.clientEmail}</p>}
                 </div>
+                {detail.source === 'DISTRIBUIDOR' && (
+                  <div className="sm:col-span-2 border-t border-stone-200 pt-2">
+                    <p className="text-[11px] uppercase tracking-wide text-stone-400">Cliente final</p>
+                    <p className="text-xs text-stone-600">
+                      {detail.clientName} — el precio a su cliente es <strong className="text-stone-800 tabular-nums">{money(detail.customerTotal ?? 0)}</strong> (ajuste {detail.customerMarkup != null && detail.customerMarkup !== 0 ? `${detail.customerMarkup > 0 ? '+' : ''}${Math.round(detail.customerMarkup * 100)}%` : '0%'}) · tu pago: <strong className="text-stone-800 tabular-nums">{money(detail.distributorTotal)}</strong>
+                    </p>
+                  </div>
+                )}
                 <div className="sm:col-span-2 flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2">
                   <Label htmlFor="delivery-date" className="text-[11px] uppercase tracking-wide text-stone-400">
                     Entrega estimada
@@ -822,7 +940,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                     aria-label="Fecha estimada de entrega"
                   />
                   <span className="text-[11px] text-stone-400">
-                    {detail.kind === 'MAQUILA' ? 'default maquila' : 'default cocina'} · editable
+                    Plazo por defecto: {detail.kind === 'MAQUILA' ? settings.deliveryDaysMaquila : settings.deliveryDaysCocina} días
                   </span>
                 </div>
                 {detail.notes && (
@@ -902,13 +1020,23 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                   <p className="text-[11px] uppercase tracking-wide text-stone-400">
                     Revisiones anteriores <span className="text-stone-400 normal-case">(actual: Rev. {detail.rev})</span>
                   </p>
-                  {!detailFull && (
+                  {detailError ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-stone-500">
+                      <span>No se pudieron cargar las revisiones.</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setDetailAttempt((a) => a + 1)}
+                      >
+                        Reintentar
+                      </Button>
+                    </div>
+                  ) : !detailFull ? (
                     <p className="mt-1 text-xs text-stone-400">Cargando revisiones…</p>
-                  )}
-                  {detailFull && revisions.length === 0 && (
+                  ) : revisions.length === 0 ? (
                     <p className="mt-1 text-xs text-stone-500">Sin cambios desde que se creó el pedido.</p>
-                  )}
-                  {revisions.length > 0 && (
+                  ) : (
                     <ul className="mt-2 space-y-1.5">
                       {revisions.map((r) => (
                         <li key={r.id} className="text-xs text-stone-600">
@@ -1045,15 +1173,12 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                           {num(detail.countertopMl)} m
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {money(
-                            detail.countertopMl > 0
-                              ? detail.countertopCost / detail.countertopMl
-                              : (detail.countertopMaterial.costPerMl || 0)
-                          )}
+                          {/* Precio de venta por metro lineal, igual que el resto de la tabla */}
+                          {money(detail.countertopMl > 0 ? detail.countertopSale / detail.countertopMl : 0)}
                           /ML
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">
-                          {money(detail.countertopCost)}
+                          {money(detail.countertopSale)}
                         </TableCell>
                       </TableRow>
                     )}
@@ -1232,9 +1357,9 @@ export default function QuotesTab({ onNavigate }: TabProps) {
               ¿Eliminar la cotización {deleteTarget?.folio}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Esta acción es permanente. Se eliminará la cotización de «{deleteTarget?.clientName}»
-              con {deleteTarget?.items.length ?? 0}{' '}
-              {(deleteTarget?.items.length ?? 0) === 1 ? 'línea' : 'líneas'} y no podrá recuperarse.
+              Esta acción es permanente. Se eliminará {describeForDelete(deleteTarget).documento} de «
+              {deleteTarget?.clientName}» con {describeForDelete(deleteTarget).partidas} y no podrá
+              recuperarse. Su nota en el historial del cliente del CRM también se quita.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

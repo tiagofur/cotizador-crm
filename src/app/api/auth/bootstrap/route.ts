@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword, setSessionCookie } from '@/lib/server/auth';
+import { createSessionToken, hashPassword, passwordProblem, setSessionCookie } from '@/lib/server/auth';
 import type { SessionUserDTO, UserRole } from '@/lib/types';
 
 /** Primer arranque: crea al ADMIN inicial. Solo funciona mientras no exista ningún usuario. */
@@ -17,9 +17,9 @@ export async function POST(req: NextRequest) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: 'Escribe un correo válido' }, { status: 400 });
     }
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'La contraseña necesita al menos 6 caracteres' }, { status: 400 });
-    }
+    // Misma regla de longitud que el resto de la app
+    const problem = passwordProblem(password);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
     const user = await db.user.create({
       data: { name, email, passwordHash: await hashPassword(password), role: 'ADMIN' },
     });
@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
       email: user.email,
       phone: user.phone,
       clientId: user.clientId,
+      mustChangePassword: false,
     };
     const res = NextResponse.json({ user: dto });
     setSessionCookie(res, createSessionToken({ id: user.id, role: user.role as UserRole }));

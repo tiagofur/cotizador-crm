@@ -56,6 +56,69 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return key.length === expected.length && timingSafeEqual(key, expected);
 }
 
+/* ---------- Política de contraseñas y bloqueo de intentos ---------- */
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** Motivo por el que una contraseña nueva no se acepta, o null si es válida */
+export function passwordProblem(password: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `La contraseña necesita al menos ${MIN_PASSWORD_LENGTH} caracteres`;
+  }
+  return null;
+}
+
+/** Contraseña temporal legible: sin 0/O/1/l/I para poder dictarla por WhatsApp */
+export function generateTempPassword(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = randomBytes(10);
+  let out = '';
+  for (let i = 0; i < 10; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+// Bloqueo en memoria (un solo proceso): 5 fallos seguidos de la misma cuenta desde la misma IP
+// suspenden el login 15 minutos. Con la app expuesta a internet esto frena fuerza bruta.
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_BLOCK_MS = 15 * 60 * 1000;
+const loginFailures = new Map<string, { count: number; blockedUntil: number }>();
+
+export function loginThrottleKey(identifier: string, ip: string | null): string {
+  return `${identifier.trim().toLowerCase()}|${ip ?? 'local'}`;
+}
+
+/** Milisegundos que faltan para poder volver a intentar; 0 si el login está permitido */
+export function loginBlockedFor(key: string): number {
+  const f = loginFailures.get(key);
+  if (!f) return 0;
+  // Solo hay bloqueo activo si ya se fijó una fecha; el contador de fallos sin bloqueo
+  // se conserva para acumular los 5 intentos (borrarlo aquí lo reiniciaba en cada intento)
+  if (f.blockedUntil <= 0) return 0;
+  const remaining = f.blockedUntil - Date.now();
+  if (remaining <= 0) {
+    // Bloqueo expirado: la cuenta vuelve a empezar de cero
+    loginFailures.delete(key);
+    return 0;
+  }
+  return remaining;
+}
+
+export function recordLoginFailure(key: string): void {
+  // Acota el mapa si alguien roba cuentas desde muchas combinaciones distintas
+  if (loginFailures.size > 1000) {
+    const now = Date.now();
+    for (const [k, v] of loginFailures) if (v.blockedUntil <= now) loginFailures.delete(k);
+  }
+  const f = loginFailures.get(key) ?? { count: 0, blockedUntil: 0 };
+  f.count += 1;
+  if (f.count >= LOGIN_MAX_FAILURES) f.blockedUntil = Date.now() + LOGIN_BLOCK_MS;
+  loginFailures.set(key, f);
+}
+
+export function clearLoginFailures(key: string): void {
+  loginFailures.delete(key);
+}
+
 /* ---------- Token de sesión (payload.payload_firmado) ---------- */
 
 interface SessionPayload {
@@ -104,9 +167,22 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
 export async function getAuthUser(req: NextRequest): Promise<SessionUserDTO | null> {
   const payload = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
   if (!payload) return null;
-  const user = await db.user.findUnique({ where: { id: payload.uid } });
-  if (!user || !user.active) return null;
-  return { id: user.id, name: user.name, role: user.role as UserRole, email: user.email, phone: user.phone, clientId: user.clientId };
+  try {
+    const user = await db.user.findUnique({ where: { id: payload.uid } });
+    if (!user || !user.active) return null;
+    return {
+      id: user.id,
+      name: user.name,
+      role: user.role as UserRole,
+      email: user.email,
+      phone: user.phone,
+      clientId: user.clientId,
+      mustChangePassword: user.mustChangePassword,
+    };
+  } catch {
+    // BD en restauración/reemplazo (ej. P2021 tabla ausente): tratar como sin sesión en vez de 500
+    return null;
+  }
 }
 
 /** Guarda para handlers: devuelve NextResponse con el error, o null si sigue. */

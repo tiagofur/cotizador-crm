@@ -1,0 +1,296 @@
+MANIFIESTO DE IMPORTACION — prospectos CRM
+Fuente: Hoja1 A5:H89 de NAHU-prospectos.xlsx | 2026-10-19T22:03:38.573690+00:00
+Filas Excel: 78 -> creates: 72, updates: 1 (grupos fusionados: 5)
+Tipos: {'CARPINTERO': 58, 'DISTRIBUIDOR': 9, 'OTRO': 5} | sin telefono: 6 | sin direccion: 27 | con avisos: 2
+
+[CREATE] F5+F86 | AC Carpinteria y Cocinas Puerto Vallarta | CARPINTERO/NUEVO | +52 322 263 5796 | Puerto Vallarta
+    dir: Manuel Gómez Pedraza 367, Guadalupe Victoria, 48317 Puerto Vallarta, Jal.
+    nota: También registrado como: “AC Carpinteria y Cocinas”.
+
+[CREATE] F6 | ANcarpintero | CARPINTERO/NUEVO | +52 322 238 2061 | Puerto Vallarta
+    dir: C. 16 de Septiembre 497 B, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Servicio de carpintería y reparaciones.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F8 | Arte en Maderas PV | CARPINTERO/NUEVO | +52 322 352 0386 | Puerto Vallarta
+    dir: Manuel Corona 434, Morelos y Pavón, 47370 Puerto Vallarta, Jal.
+    nota: Especialidad: Carpintería artística y artesanal en maderas locales.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F9 | Artec Carpintería | CARPINTERO/NUEVO | +52 622 136 3121 | Puerto Vallarta
+    dir: C. Ecuador 1779, Lázaro Cárdenas, 48330 Puerto Vallarta, Jal.
+    nota: Especialidad: Diseño en madera, puertas, closets y cocinas.
+
+[CREATE] F10 | Carpentry Vallarta | CARPINTERO/NUEVO | +52 311 100 9455 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F11 | CARPIMAX | CARPINTERO/NUEVO | +52 322 227 5699 | Puerto Vallarta
+    dir: Miguel Barragán 322, Guadalupe Victoria, 48317 Puerto Vallarta, Jal.
+    nota: Especialidad: Muebles para hogar y oficina, cocinas y closets.
+
+[CREATE] F12 | Carpinteria (Bucerias) | CARPINTERO/NUEVO | +52 322 105 0996 | Bucerías
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F13 | Carpintería & Mantenimiento VázQuez | CARPINTERO/NUEVO | +52 322 108 1724 | Puerto Vallarta
+    dir: Francisco I. Madero 77, Las Juntas, 48291 Puerto Vallarta, Jal., México
+    nota: Fuente: Google Maps.
+    nota: Especialidad: Carpintería general, muebles y mantenimiento integral.
+
+[CREATE] F14 | Carpintería Álvarez | CARPINTERO/NUEVO | +52 322 132 6990 | Puerto Vallarta
+    dir: Clavel 1149, La Floresta, 48290 Puerto Vallarta, Jal.
+    nota: Sitio web: https://carpinteriaalvarez.com
+    nota: Especialidad: Servicios tradicionales de madera.
+    nota: Seguimiento: fuimos al taller y no encontramos al dueño, contacto whatsapp
+
+[CREATE] F15 | Carpintería Amezcua | CARPINTERO/NUEVO | +52 322 210 1831 | Puerto Vallarta
+    dir: Ruiseñor, A Ixtapa 332, Los Tamarindos, 48280 Puerto Vallarta, Jal.
+    nota: Especialidad: Trabajos de carpintería general y mantenimiento.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F16+F77 | Carpintería Betza | CARPINTERO/NUEVO | +52 322 143 5664 | Puerto Vallarta
+    dir: Polonia 918, Lomas del Medio, 48290 Puerto Vallarta, Jal.
+    nota: Teléfono adicional: +52 322 288 8326 (verificar: coincide con el de “Loma Bonita Carpintería / Atrium Design”)
+    nota: Especialidad: Carpintería tradicional y fabricación de puertas/muebles.
+    nota: Seguimiento: contacto whatsapp
+    AVISO: telefono alterno 523222888326 coincide con otro registro
+
+[CREATE] F17 | Carpintería Cocinas y Muebles Home Decor | CARPINTERO/NUEVO | +52 322 135 5062 | Puerto Vallarta
+    dir: 6 de Enero, 12 de Octubre, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Cocinas integrales, decoración y carpintería en general.
+
+[CREATE] F18 | Carpintería de José | CARPINTERO/NUEVO | +52 33 1354 8798 | Puerto Vallarta
+    dir: C. Politécnico Nacional 375, Educación, 48338 Puerto Vallarta, Jal.
+    nota: Sitio web: https://carpinterias.org/carpinteria-de-jose-puerto-vallarta/
+    nota: Especialidad: Trabajos generales de carpintería y mueblería residencial.
+
+[CREATE] F19 | Carpinteria de Primera Molina | CARPINTERO/NUEVO | +52 322 183 6716 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F20 | Carpinteria Gonsol | CARPINTERO/NUEVO | +52 322 107 6032 | Puerto Vallarta
+    dir: Revolución 553, Las Palmas de Arriba, 48260 Puerto Vallarta, Jal.
+    nota: Sitio web: https://carpinteriagonsol-pv.ueniweb.com/
+    nota: Especialidad: Muebles, cocina, puertas, ventanas, accesorios de madera y reparaciones.
+
+[CREATE] F21 | Carpinteria Jacome | CARPINTERO/NUEVO | +52 322 189 6737 | Bahía de Banderas
+    dir: C. José María Morelos Sur 86, Costa Coral, 63735 Las Jarretaderas, Nay.
+
+[CREATE] F22 | Carpintería Los Charly's | CARPINTERO/NUEVO | +52 322 169 8793 | Puerto Vallarta
+    dir: Villa de Guadalupe, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Taller de carpintería local.
+
+[CREATE] F23 | Carpintería MA | CARPINTERO/NUEVO | +52 322 156 8092 | Puerto Vallarta
+    dir: Río Suchiate 695, López Mateos, 48340 Puerto Vallarta, Jal.
+    nota: Especialidad: Servicios generales de carpintería y mantenimiento.
+
+[CREATE] F24 | Carpinteria Moderna | CARPINTERO/NUEVO | (sin telefono) | (sin ciudad)
+
+[CREATE] F25+F79 | Carpintería Nagar VM | CARPINTERO/NUEVO | +52 322 371 4587 | Puerto Vallarta
+    dir: Matamoros 739, El Palmar de Ixtapa, 48280 Puerto Vallarta, Jal.
+    nota: Especialidad: Carpintería en general, closets y puertas.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F26 | Carpinteria Patio Madera | CARPINTERO/NUEVO | +52 33 3190 8247 | Bahía de Banderas
+    dir: Amado Nervo 18, Mezcalitos, 63735 Nuevo Nayarit, Nay.
+    nota: Posible duplicado: “Patio Madera” (Puerto Vallarta, patiomadera.com) — validar si es la misma empresa.
+
+[CREATE] F27 | Carpinteria Perez | CARPINTERO/NUEVO | +52 311 130 1678 | (sin ciudad)
+    nota: Contacto: Ariel Perez
+
+[CREATE] F28 | Carpinteria SAGAR | CARPINTERO/NUEVO | +52 322 156 0998 | Bahía de Banderas
+    dir: Francisco I. Madero 57, Lomas de Mezcales, 63735 Mezcales, Nay.
+
+[CREATE] F29 | Carpinteria San Pancho | CARPINTERO/NUEVO | +52 322 158 3068 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F30 | Carpintería Soriano Residencial | CARPINTERO/NUEVO | +52 322 344 9714 | Puerto Vallarta
+    dir: Calle Jalisco 709, La Floresta
+    nota: Teléfono adicional: +52 322 164 4900
+    nota: Sitio web: https://carpinteriasoriano.wixsite.com/my-site
+    nota: Otra dirección: De Los Poetas 680, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Carpintería de alta gama, marmolería, remodelaciones y fontanería.
+
+[CREATE] F31+F32 | Carpintería Studio & Diseño | CARPINTERO/NUEVO | +52 322 244 8202 | Bahía de Banderas | en1928882@gmail.com
+    dir: Sauz 775, Mezcales, Mexico
+    nota: Teléfono adicional: +52 322 507 4600 (WhatsApp)
+    nota: Otra dirección: Sauz 37, 63736 Mezcales, Nay.
+    nota: Seguimiento: contacto whatsapp
+    nota: También registrado como: “Carpinteria Studio y Diseño”.
+
+[CREATE] F33 | Carpintería Wood Art | CARPINTERO/NUEVO | +52 322 271 7580 | Bahía de Banderas
+    dir: Mezcales, Bahía de Banderas, Nayarit, Mexico, 63735
+    nota: Contacto: Jovani Perdomo
+    nota: Teléfono adicional: +52 322 159 2947 (WhatsApp)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F34 | Carpinteros de la bahía | CARPINTERO/NUEVO | +52 322 131 3629 | Bahía de Banderas
+    dir: Valle de Rosario #148, Valle Dorado, 63735 Puerto Vallarta, Nay.
+    nota: Contacto: José Lopez
+    nota: Seguimiento: Visita 2x no encontramos el dueño y contacto whatsapp
+
+[CREATE] F35 | Carponteria Bahia | CARPINTERO/NUEVO | +52 322 728 4435 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F36 | Casas de la Playa | CARPINTERO/NUEVO | +52 322 102 7329 | (sin ciudad)
+    nota: Sin WhatsApp disponible.
+
+[CREATE] F37 | CELTA Diseño & Carpintería Vallarta | CARPINTERO/NUEVO | +52 322 193 7639 | Bahía de Banderas
+    dir: Calle: Héroes de Nacozari No.112 Colonia: Dorada, 63732
+    nota: Contacto: Cruz Alberto Valadez
+    nota: Seguimiento: contacto whatsapp, se hizo una visita, se le envio el catalogo y le dara el 20% desc
+
+[CREATE] F38 | Centro Carpintero | CARPINTERO/NUEVO | +52 322 121 6778 | Puerto Vallarta
+    dir: Puerto Vallarta, Jal., México
+    nota: Sitio web: https://centrocarpinteropv.com/
+    nota: Especialidad: Carpintería fina, cocinas integrales y proyectos residenciales.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F39 | Coco Mila | CARPINTERO/NUEVO | (sin telefono) | (sin ciudad)
+    nota: Nombre por confirmar (en Excel: “Coco Mila ???”).
+
+[CREATE] F40 | Dima Carpintería | CARPINTERO/NUEVO | +52 322 183 1026 | Bahía de Banderas
+    dir: Ave Lazaro cardenas #141 Haciendas de San Vicente 63735, San Vicente, Mexico, 63735
+
+[CREATE] F41 | Elegant Home | CARPINTERO/NUEVO | +52 322 244 7486 | (sin ciudad)
+    nota: Contacto: Fernando Araiza
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F42 | Equipal Studio | CARPINTERO/NUEVO | +52 322 326 7856 | (sin ciudad)
+    nota: Anotación del listado: (menos).
+
+[CREATE] F43 | Gloss Interiorismo | OTRO/NUEVO | +52 33 2354 4406 | (sin ciudad)
+    nota: Teléfono adicional: +52 311 163 8018 (verificar)
+
+[CREATE] F44 | Havana Carpinteria | CARPINTERO/NUEVO | +52 322 121 8592 | Puerto Vallarta
+    dir: Mezquitan 187, Santa María, 48325 Puerto Vallarta, Jal.
+    nota: Especialidad: Fabricación de muebles y decoración en madera.
+
+[CREATE] F45 | J.J. Design | OTRO/NUEVO | +52 322 142 3401 | Puerto Vallarta
+    dir: Conchas Chinas 501, Colonia Villas del Puerto, 48315 Puerto Vallarta, Jal.
+    nota: Especialidad: Diseño de interiores, muebles y madera fina.
+
+[CREATE] F46 | La Carpintería | CARPINTERO/NUEVO | (sin telefono) | Puerto Vallarta
+    dir: Andador Loro 101-2 esquina Cardenal Col. Los tamarindos Ixtapa, Puerto Vallarta, Mexico, 48280
+
+[CREATE] F47 | Loma Bonita Carpintería / Atrium Design | CARPINTERO/NUEVO | +52 322 288 8326 | Puerto Vallarta
+    dir: Ascencio Villaseñor 410, Loma Bonita, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Diseño de mobiliario y trabajos en madera.
+
+[CREATE] F48 | Maderistica Carpinteria y Deseño | CARPINTERO/NUEVO | (sin telefono) | (sin ciudad)
+
+[CREATE] F49 | MC Muebles y Carpintería Fina | CARPINTERO/NUEVO | +52 322 155 5654 | Puerto Vallarta
+    dir: 8 de Mayo 1068-B, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Muebles finos de madera y diseños personalizados.
+
+[CREATE] F50 | Michel Carpenters | CARPINTERO/NUEVO | +52 322 104 9926 | Puerto Vallarta
+    dir: C. Roma 220, Díaz Ordaz, 48310 Puerto Vallarta, Jal.
+    nota: Especialidad: Carpintería residencial y diseño a medida.
+
+[CREATE] F51 | Mr Karpenter | CARPINTERO/NUEVO | +52 322 124 8212 | (sin ciudad)
+    nota: Contacto: Carla
+    nota: Seguimiento: intento de contacto fallido whatsapp no contesto 2x
+
+[CREATE] F52 | Muebleria La Paloma | DISTRIBUIDOR/NUEVO | +52 322 136 7682 | (sin ciudad)
+    nota: Teléfono adicional: +52 322 191 1220 (celular)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F53+F71 | Muebleria Rangel | DISTRIBUIDOR/NUEVO | +52 322 109 6449 | Puerto Vallarta
+    dir: Veracruz 422B, La Floresta, 48290 Puerto Vallarta, Jal.
+    nota: Teléfono adicional: +52 322 274 0606 (WhatsApp)
+    nota: Seguimiento: contacto whatsapp
+    nota: También registrado como: “Mueblerías Rangel”.
+
+[CREATE] F54 | Muebles AV | DISTRIBUIDOR/NUEVO | +52 392 158 9946 | (sin ciudad)
+    nota: Anotación del listado: (interesante).
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F55 | Muebles Daresa | DISTRIBUIDOR/NUEVO | +52 322 362 1034 | (sin ciudad)
+    nota: Anotación del listado: (furniture store).
+    nota: Seguimiento: contacto whatsapp, visita al personal, tiene interesa si le sale demanda
+
+[CREATE] F56 | Muebles Moctezuma | DISTRIBUIDOR/NUEVO | +52 322 216 4450 | Puerto Vallarta
+    dir: Calle TULIPÁN 543, Puerto Vallarta, Mexico, 48280
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F57 | Muebles Rico | DISTRIBUIDOR/NUEVO | +52 322 137 4315 | (sin ciudad)
+    nota: Anotación del listado: (menos).
+
+[CREATE] F58 | Pacific WoodWorks | CARPINTERO/NUEVO | +52 322 215 3521 | (sin ciudad) | contacto.pacificwoodworks@gmail.com
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F59 | Patio Madera | CARPINTERO/NUEVO | (sin telefono) | Puerto Vallarta
+    dir: Puerto Vallarta, Jal., México
+    nota: Sitio web: https://patiomadera.com/
+    nota: Especialidad: Maderas finas (Parota, Encino, Cedro), restauración y muebles a medida.
+    nota: Posible duplicado: “Carpinteria Patio Madera” (Nuevo Nayarit, +52 33 3190 8247) — validar si es la misma empresa.
+
+[CREATE] F60 | Plastic Woods | CARPINTERO/NUEVO | +52 322 372 1110 | Bahía de Banderas
+    dir: Blvrd Riviera Nayarit 1480-interior 7, 63735 Las Jarretaderas, Nay.
+
+[CREATE] F61 | Proyecto 76 | CARPINTERO/NUEVO | +52 322 360 1933 | Puerto Vallarta
+    dir: República del Ecuador, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Proyectos de madera, carpintería arquitectónica.
+
+[CREATE] F62 | Rincón Madera | CARPINTERO/NUEVO | +52 322 274 1611 | Puerto Vallarta
+    dir: Jacinto 806, Bosques del Progreso, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Muebles a medida y trabajos especiales.
+
+[CREATE] F63 | Luis Gimenez | CARPINTERO/NUEVO | +52 322 160 0192 | (sin ciudad)
+    nota: En Excel figura como “Sin empresa registrada”.
+    AVISO: nombre tomado del contacto (empresa sin registrar)
+
+[CREATE] F64 | Sofateca Puerto Vallarta | CARPINTERO/NUEVO | +52 322 303 7802 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F65 | Taller de Carpintería Aguilar | CARPINTERO/NUEVO | +52 322 240 8863 | Puerto Vallarta
+    dir: Italia 1348, El Mangal, 48290 Puerto Vallarta, Jal.
+    nota: Especialidad: Taller especializado en estructuras y acabados en madera.
+
+[CREATE] F66 | VH Carpinteria | CARPINTERO/NUEVO | +52 322 148 7820 | Puerto Vallarta
+    dir: Puerto Vallarta, Jal., México
+    nota: Sitio web: https://vhcarpinteria.com.mx/
+    nota: Especialidad: Diseño y fabricación de muebles a medida, cocinas y acabados.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F67 | Cajeva Muebles Sucursal Puerto Vallarta | DISTRIBUIDOR/NUEVO | +52 322 191 0281 | (sin ciudad)
+    nota: Sitio web: https://cajeva.com
+    nota: Seguimiento: Nivel muy alto para lo que buscamos
+
+[CREATE] F69 | Dekora Mueblerías | DISTRIBUIDOR/NUEVO | +52 322 100 7941 | Puerto Vallarta
+    dir: J. José González Gallo 75 Frente al hospital CMQ Premier de, Av. Francisco Villa, 48318 Puerto Vallarta, Jal.
+    nota: Sitio web: https://www.dekoramuebleria.com/
+    nota: Seguimiento: contacto whatsapp y bueno para visita
+
+[CREATE] F70 | Studio A Mueblerías | DISTRIBUIDOR/NUEVO | +52 322 688 8818 | Puerto Vallarta
+    dir: Río Huang 282-local 01, Fluvial Vallarta, 48312 Puerto Vallarta, Jal.
+
+[CREATE] F72 | Ambienta Interiorismo | OTRO/NUEVO | +52 322 127 4650 | Bahía de Banderas
+    dir: 63735, Valle Dorado, 63735 Nay.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F73 | BEULA Decor-art & Design | OTRO/NUEVO | +52 55 3054 4795 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F74 | MARÁICA INTERIORISMO | OTRO/NUEVO | +52 322 191 9215 | (sin ciudad)
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F75 | Carpinteria S & C | CARPINTERO/NUEVO | +52 322 350 5884 | Puerto Vallarta
+    dir: Suiza 485BIS, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F76 | mantenimientos maderables | CARPINTERO/NUEVO | +52 322 146 8658 | Puerto Vallarta
+    dir: Cuixmala 5c, 48284 Ecoterra Paraíso, Jal.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F78 | COCINAS Y MODULARES DOGAR | CARPINTERO/NUEVO | +52 33 2590 0302 | Puerto Vallarta
+    dir: CALLE FEDERACION N°356, 48280 Puerto Vallarta, Jal.
+    nota: Seguimiento: contacto whatsapp
+
+[CREATE] F85 | Victor's Carpintería | CARPINTERO/NUEVO | +52 311 120 1965 | (sin ciudad) | maderafina70@gmail.com
+
+[CREATE] F87 | Carpinteria Mara's | CARPINTERO/NUEVO | +52 322 116 9246 | (sin ciudad)
+
+[CREATE] F89 | composio | CARPINTERO/NUEVO | (sin telefono) | (sin ciudad)
+
+[UPDATE(existente)] F7 | Excel: “Arte en Ebano” -> casa por tel 523223182534
+    agrega: Sitio web: http://arteyebano.com/
+    agrega: Seguimiento: Tiene interes y quiere visitar la fabrica para mas informaciones

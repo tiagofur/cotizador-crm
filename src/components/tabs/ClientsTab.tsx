@@ -6,9 +6,11 @@
  * rápidas (registrar interacción, WhatsApp, editar, eliminar)
  * ============================================================ */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore } from '@/lib/store';
+import { stalledThreshold } from '@/lib/store';
+import { useSession } from '@/lib/use-session';
 import type { ClientDTO, ClientStage } from '@/lib/types';
 import {
   ACTIVE_STAGES,
@@ -69,9 +71,17 @@ import {
 import ClientDialog from '@/components/crm/client-dialog';
 import LogInteractionDialog from '@/components/crm/log-interaction-dialog';
 import ClientDetail from '@/components/crm/client-detail';
-import { followUpStatus, overdueFollowUps, sortClients, type ClientSort } from '@/lib/crm';
+import {
+  contactTone,
+  followUpStatus,
+  overdueFollowUps,
+  sortClients,
+  waPhone,
+  type ClientSort,
+  type ContactTone,
+} from '@/lib/crm';
 import ReportsView from '@/components/crm/reports-view';
-import WhatsAppTemplateDialog, { waPhone } from '@/components/crm/whatsapp-template-dialog';
+import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
 import CrmPipelineKanban from '@/components/crm/crm-pipeline-kanban';
 import TasksKanban from '@/components/crm/tasks-kanban';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -105,22 +115,7 @@ function relativeDays(iso: string | null): string {
   return `Hace ${months} ${months === 1 ? 'mes' : 'meses'}`;
 }
 
-function daysSince(iso: string | null): number {
-  if (!iso) return Infinity;
-  return Math.floor((Date.now() - new Date(iso).getTime()) / (24 * 3600 * 1000));
-}
-
-/** Semáforo del último contacto: verde ≤7d, ámbar 8-21d, rojo >21d o nunca */
-function contactTone(c: ClientDTO): 'ok' | 'warn' | 'late' {
-  const d = daysSince(c.lastContactAt);
-  if (c.stage === 'PERDIDO') return 'ok';
-  if (d === Infinity) return 'late';
-  if (d > 21) return 'late';
-  if (d > 7) return 'warn';
-  return 'ok';
-}
-
-const TONE_DOT: Record<'ok' | 'warn' | 'late', string> = {
+const TONE_DOT: Record<ContactTone, string> = {
   ok: 'bg-emerald-500',
   warn: 'bg-amber-500',
   late: 'bg-red-500',
@@ -128,12 +123,19 @@ const TONE_DOT: Record<'ok' | 'warn' | 'late', string> = {
 
 type DetailView = { mode: 'detail' } | { mode: 'edit' } | null;
 
-export default function ClientsTab({ onNavigate }: TabProps) {
-  const clients = useAppStore((s) => s.clients);
+export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
+  const allClients = useAppStore((s) => s.clients);
+  /* Los distribuidores se gestionan en su propia pestaña: el CRM solo ve el resto */
+  const clients = useMemo(() => allClients.filter((c) => c.kind !== 'DISTRIBUIDOR'), [allClients]);
   const quotations = useAppStore((s) => s.quotations);
   const loadingClients = useAppStore((s) => s.loadingClients);
   const fetchClients = useAppStore((s) => s.fetchClients);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
+  const setQuotationClientId = useAppStore((s) => s.setQuotationClientId);
+  const thresholdDays = stalledThreshold(useAppStore((s) => s.catalog));
+  // Borrar clientes es de ADMIN: al resto no se le ofrece un botón que el servidor rechazaría
+  const { user } = useSession();
+  const canDelete = user?.role === 'ADMIN';
 
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
@@ -153,30 +155,25 @@ export default function ClientsTab({ onNavigate }: TabProps) {
   const [deleting, setDeleting] = useState<ClientDTO | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  /* ---------- KPIs (calculados en cliente con la misma lógica del server) ---------- */
+  /* ---------- KPIs ---------- */
+  /* «Atrasados» se calcula una sola vez y con la misma regla en todas partes (chip, tarjeta y
+     aviso del menú): antes la tarjeta usaba una ventana de 24 h y podían no coincidir. */
+  const overdue = useMemo(() => overdueFollowUps(clients), [clients]);
   const stats = useMemo(() => {
     const byStage = { NUEVO: 0, PROSPECTANDO: 0, CONTACTADO: 0, COTIZADO: 0, NEGOCIACION: 0, GANADO: 0, PERDIDO: 0 } as Record<ClientStage, number>;
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
     let toContactToday = 0;
-    let overdue = 0;
     let inactive30 = 0;
     for (const c of clients) {
       byStage[c.stage] = (byStage[c.stage] ?? 0) + 1;
-      if (c.nextFollowUpAt) {
-        const t = new Date(c.nextFollowUpAt).getTime();
-        if (t <= todayEnd.getTime()) {
-          toContactToday++;
-          if (t < Date.now() - 24 * 3600 * 1000) overdue++;
-        }
-      }
+      const status = followUpStatus(c);
+      if (c.nextFollowUpAt && (status === 'overdue' || status === 'today')) toContactToday++;
       const last = c.lastContactAt ? new Date(c.lastContactAt).getTime() : new Date(c.createdAt).getTime();
       if (Date.now() - last > 30 * 24 * 3600 * 1000 && ACTIVE_STAGES.includes(c.stage)) inactive30++;
     }
-    return { byStage, toContactToday, overdue, inactive30 };
-  }, [clients]);
-
-  const overdue = useMemo(() => overdueFollowUps(clients), [clients]);
+    return { byStage, toContactToday, overdue: overdue.length, inactive30 };
+  }, [clients, overdue]);
 
   const filtered = useMemo(() => {
     const q = norm(search.trim());
@@ -213,14 +210,23 @@ export default function ClientsTab({ onNavigate }: TabProps) {
     setDetail({ mode: 'detail' });
   }
 
+  /* Todo cambio hecho desde la ficha (etapa, interacción, datos, tipo) refresca la lista, el
+     pipeline, los KPIs y los avisos del menú: antes solo cambiaba la ficha y la lista quedaba vieja. */
   function upsertClient(c: ClientDTO) {
-    // El store se refresca con fetchClients; esto solo acelera la UI de diálogos abiertos
     if (detailClient?.id === c.id) setDetailClient(c);
+    void afterMutation();
   }
 
   async function afterMutation() {
     await Promise.all([fetchClients(), fetchQuotations()]);
   }
+
+  // Con la ficha abierta, cada refresco de la lista le pasa el dato más reciente
+  useEffect(() => {
+    if (!detailClient) return;
+    const fresh = allClients.find((c) => c.id === detailClient.id);
+    if (fresh && fresh !== detailClient) setDetailClient(fresh);
+  }, [allClients, detailClient]);
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -313,7 +319,7 @@ export default function ClientsTab({ onNavigate }: TabProps) {
       </div>
 
       {/* ================= Sub-pestañas: Clientes / Pipeline / Seguimientos / Reportes ================= */}
-      <Tabs defaultValue="clientes">
+      <Tabs defaultValue={initialSubTab ?? 'clientes'}>
         <TabsList className="bg-white border border-stone-200 h-10 p-1 max-w-full overflow-x-auto no-scrollbar">
           <TabsTrigger
             value="clientes"
@@ -409,7 +415,8 @@ export default function ClientsTab({ onNavigate }: TabProps) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Todos los tipos</SelectItem>
-                {CLIENT_KINDS.map((k) => (
+                {/* Distribuidor se gestiona en su pestaña propia */}
+                {CLIENT_KINDS.filter((k) => k !== 'DISTRIBUIDOR').map((k) => (
                   <SelectItem key={k} value={k}>
                     {CLIENT_KIND_LABELS[k]}
                   </SelectItem>
@@ -466,8 +473,8 @@ export default function ClientsTab({ onNavigate }: TabProps) {
               {clients.length === 0 ? (
                 <>
                   <p className="text-sm text-stone-500 max-w-sm">
-                    Aún no tienes clientes registrados. Agrega tus prospectos (carpinteros,
-                    distribuidores, fábricas…) para darles seguimiento.
+                    Aún no tienes clientes registrados. Agrega tus prospectos (carpinteros, fábricas,
+                    clientes…). Los distribuidores se dan de alta en su propia pestaña.
                   </p>
                   <Button onClick={openCreate} className="bg-brand-600 hover:bg-brand-700 text-white">
                     <UserPlus className="w-4 h-4" aria-hidden />
@@ -509,7 +516,7 @@ export default function ClientsTab({ onNavigate }: TabProps) {
                 </TableHeader>
                 <TableBody>
                   {sorted.map((c) => {
-                    const tone = contactTone(c);
+                    const tone = contactTone(c, thresholdDays);
                     const fuStatus = followUpStatus(c);
                     return (
                       <TableRow
@@ -639,16 +646,18 @@ export default function ClientsTab({ onNavigate }: TabProps) {
                             >
                               <Pencil className="w-4 h-4" aria-hidden />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleting(c)}
-                              aria-label={`Eliminar ${c.name}`}
-                              title="Eliminar cliente"
-                              className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 className="w-4 h-4" aria-hidden />
-                            </Button>
+                            {canDelete && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setDeleting(c)}
+                                aria-label={`Eliminar ${c.name}`}
+                                title="Eliminar cliente"
+                                className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="w-4 h-4" aria-hidden />
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -672,7 +681,9 @@ export default function ClientsTab({ onNavigate }: TabProps) {
             }}
             onLogInteraction={(c) => setLogFor(c)}
             onWhatsApp={(c) => setWaFor(c)}
-            onNewQuotation={(_c) => {
+            onNewQuotation={(c) => {
+              // El cotizador arranca ya con este cliente seleccionado
+              setQuotationClientId(c.id);
               onNavigate?.('cotizador');
             }}
             onNewClient={openCreate}
@@ -692,7 +703,8 @@ export default function ClientsTab({ onNavigate }: TabProps) {
             }}
             onLogInteraction={(c) => setLogFor(c)}
             onWhatsApp={(c) => setWaFor(c)}
-            onNewQuotation={(_c) => {
+            onNewQuotation={(c) => {
+              setQuotationClientId(c.id);
               onNavigate?.('cotizador');
             }}
             onRefresh={async () => {
@@ -713,7 +725,6 @@ export default function ClientsTab({ onNavigate }: TabProps) {
         client={editing}
         onSaved={(c) => {
           upsertClient(c);
-          void afterMutation();
         }}
       />
 
@@ -725,7 +736,6 @@ export default function ClientsTab({ onNavigate }: TabProps) {
           onLogged={(_it, client) => {
             upsertClient(client);
             setHistoryVersion((v) => v + 1);
-            void afterMutation();
           }}
         />
       )}
@@ -739,7 +749,6 @@ export default function ClientsTab({ onNavigate }: TabProps) {
           onLogged={(_it, client) => {
             upsertClient(client);
             setHistoryVersion((v) => v + 1);
-            void afterMutation();
           }}
         />
       )}
@@ -757,6 +766,7 @@ export default function ClientsTab({ onNavigate }: TabProps) {
           }}
           onEdit={() => setDetail({ mode: 'edit' })}
           onNewQuotation={() => {
+            if (detailClient) setQuotationClientId(detailClient.id);
             setDetail(null);
             onNavigate?.('cotizador');
           }}
@@ -775,7 +785,6 @@ export default function ClientsTab({ onNavigate }: TabProps) {
           onSaved={(c) => {
             upsertClient(c);
             setDetail({ mode: 'detail' });
-            void afterMutation();
           }}
         />
       )}

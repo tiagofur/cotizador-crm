@@ -53,7 +53,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
-import PiecesEditor, { emptyPiece, type PieceDraft } from '@/components/maquila/pieces-editor';
+import PiecesEditor, { type PieceDraft } from '@/components/maquila/pieces-editor';
 import { cn } from '@/lib/utils';
 
 /** Normaliza texto para búsqueda (minúsculas y sin acentos) */
@@ -142,11 +142,15 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     [catalog]
   );
 
+  /* Incluye los materiales retirados: un documento viejo puede usarlos y debe seguir
+     editándose y cotizándose bien. El selector de arriba solo ofrece los activos. */
   const materialById = useMemo(() => {
     const map: Record<string, MaterialDTO> = {};
-    for (const m of boardMaterials) map[m.id] = m;
+    for (const m of catalog?.materials ?? []) {
+      if (m.type === 'TABLERO') map[m.id] = m;
+    }
     return map;
-  }, [boardMaterials]);
+  }, [catalog]);
 
   const filteredMaterials = useMemo(() => {
     const q = norm(search.trim());
@@ -447,7 +451,8 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
           : `Cotización ${data.folio} guardada`
       );
       resetForm();
-      await fetchQuotations();
+      // Guardar deja nota en el historial del cliente del CRM: su ficha también se refresca
+      await Promise.all([fetchQuotations(), fetchClients()]);
       onNavigate?.('cotizaciones');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Error al guardar la cotización');
@@ -484,7 +489,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setEditingQuotation(null)}
+            onClick={resetForm}
           >
             Cancelar edición
           </Button>
@@ -723,7 +728,11 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
                   <SelectItem value="none">Cliente ocasional (sin registro)</SelectItem>
                   {clients.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
-                      {c.kind === 'CARPINTERO' ? `${c.name} · Carpintero` : c.name}
+                      {c.kind === 'CARPINTERO'
+                        ? `${c.name} · Carpintero`
+                        : c.kind === 'DISTRIBUIDOR'
+                          ? `${c.name} · Distribuidor`
+                          : c.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

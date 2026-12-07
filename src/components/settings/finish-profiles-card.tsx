@@ -38,8 +38,6 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Loader2, Palette, Pencil, Plus, Trash2 } from 'lucide-react';
 
-const NONE = '__none__';
-
 interface Draft {
   id: string | null;
   name: string;
@@ -89,8 +87,9 @@ export function FinishProfilesCard() {
       toast.error('Escribe el nombre del acabado');
       return;
     }
-    if (!draft.usePieceMaterials && !draft.frontMaterialId) {
-      toast.error('Elige el material de los frentes');
+    // Sin cuerpo y frentes las piezas saldrían con costo de tablero 0
+    if (!draft.usePieceMaterials && (!draft.bodyMaterialId || !draft.frontMaterialId)) {
+      toast.error('Elige el material del cuerpo y el de los frentes');
       return;
     }
     setBusy(true);
@@ -98,11 +97,10 @@ export function FinishProfilesCard() {
       const payload = {
         name: draft.name.trim(),
         usePieceMaterials: draft.usePieceMaterials,
-        bodyMaterialId: draft.usePieceMaterials ? null : draft.bodyMaterialId || null,
-        frontMaterialId: draft.usePieceMaterials ? null : draft.frontMaterialId || null,
-        ...(draft.id ? {} : {}),
+        bodyMaterialId: draft.usePieceMaterials ? null : draft.bodyMaterialId,
+        frontMaterialId: draft.usePieceMaterials ? null : draft.frontMaterialId,
       };
-      const res = await fetch(draft.id ? '/api/finish-profiles' : '/api/finish-profiles', {
+      const res = await fetch('/api/finish-profiles', {
         method: draft.id ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(draft.id ? { ...payload, id: draft.id } : payload),
@@ -136,6 +134,8 @@ export function FinishProfilesCard() {
         return;
       }
       await fetchCatalog();
+    } catch {
+      toast.error('No se pudo conectar con el servidor');
     } finally {
       setToggleBusyId(null);
     }
@@ -154,6 +154,8 @@ export function FinishProfilesCard() {
       else toast.success('Acabado eliminado');
       setConfirmDelete(null);
       await fetchCatalog();
+    } catch {
+      toast.error('No se pudo conectar con el servidor');
     } finally {
       setBusy(false);
     }
@@ -293,14 +295,13 @@ export function FinishProfilesCard() {
                 <div className="space-y-1.5">
                   <Label htmlFor="finish-body">Material del cuerpo / interior</Label>
                   <Select
-                    value={draft.bodyMaterialId || NONE}
-                    onValueChange={(v) => setDraft((d) => ({ ...d, bodyMaterialId: v === NONE ? '' : v }))}
+                    value={draft.bodyMaterialId}
+                    onValueChange={(v) => setDraft((d) => ({ ...d, bodyMaterialId: v }))}
                   >
                     <SelectTrigger id="finish-body" aria-label="Material del cuerpo">
                       <SelectValue placeholder="Selecciona un tablero…" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NONE}>— sin material —</SelectItem>
                       {boardMaterials.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
                           {m.name} — {money(m.costPerM2)}/m²
@@ -312,14 +313,13 @@ export function FinishProfilesCard() {
                 <div className="space-y-1.5">
                   <Label htmlFor="finish-front">Material de los frentes (color)</Label>
                   <Select
-                    value={draft.frontMaterialId || NONE}
-                    onValueChange={(v) => setDraft((d) => ({ ...d, frontMaterialId: v === NONE ? '' : v }))}
+                    value={draft.frontMaterialId}
+                    onValueChange={(v) => setDraft((d) => ({ ...d, frontMaterialId: v }))}
                   >
                     <SelectTrigger id="finish-front" aria-label="Material de los frentes">
                       <SelectValue placeholder="Selecciona un tablero…" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NONE}>— sin material —</SelectItem>
                       {boardMaterials.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
                           {m.name} — {money(m.costPerM2)}/m²

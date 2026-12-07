@@ -1,5 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSessionToken, findUserByIdentifier, setSessionCookie, verifyPassword } from '@/lib/server/auth';
+import {
+  clearLoginFailures,
+  createSessionToken,
+  findUserByIdentifier,
+  loginBlockedFor,
+  loginThrottleKey,
+  recordLoginFailure,
+  setSessionCookie,
+  verifyPassword,
+} from '@/lib/server/auth';
 import type { SessionUserDTO, UserRole } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -10,10 +19,22 @@ export async function POST(req: NextRequest) {
     if (!identifier || !password) {
       return NextResponse.json({ error: 'Escribe tu usuario y contraseña' }, { status: 400 });
     }
+    // Bloqueo por intentos fallidos (cuenta + IP)
+    const throttleKey = loginThrottleKey(identifier, req.headers.get('x-forwarded-for')?.split(',')[0] ?? null);
+    const blockedMs = loginBlockedFor(throttleKey);
+    if (blockedMs > 0) {
+      const minutes = Math.max(1, Math.ceil(blockedMs / 60000));
+      return NextResponse.json(
+        { error: `Demasiados intentos fallidos. Vuelve a intentar en ${minutes} min.` },
+        { status: 429 }
+      );
+    }
     const user = await findUserByIdentifier(identifier);
     if (!user || !user.active || !(await verifyPassword(password, user.passwordHash))) {
+      recordLoginFailure(throttleKey);
       return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 });
     }
+    clearLoginFailures(throttleKey);
     const dto: SessionUserDTO = {
       id: user.id,
       name: user.name,
@@ -21,6 +42,7 @@ export async function POST(req: NextRequest) {
       email: user.email,
       phone: user.phone,
       clientId: user.clientId,
+      mustChangePassword: user.mustChangePassword,
     };
     const res = NextResponse.json({ user: dto });
     setSessionCookie(res, createSessionToken({ id: user.id, role: user.role as UserRole }));

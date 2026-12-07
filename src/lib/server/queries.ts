@@ -127,7 +127,7 @@ export interface QuotationCreateInput {
   cutCostPerPass?: number;
   edgeBandServiceCostMl?: number;
   /** Portal: crea el documento como SOLICITUD (pre-cotización) en vez de BORRADOR */
-  source?: 'TIENDA' | 'PORTAL';
+  source?: 'TIENDA' | 'PORTAL' | 'DISTRIBUIDOR';
   /** Portal: los cortes vienen estimados (Σ hojas × avgCutsPerSheet), no capturados */
   cutsEstimated?: boolean;
   /** Fecha estimada de entrega ('yyyy-MM-dd' o ISO); al crear se aplica el plazo por tipo si se omite */
@@ -135,17 +135,30 @@ export interface QuotationCreateInput {
   revisionNote?: string | null;
 }
 
+/** Número más alto ya usado en folios con formato PREFIJO-AAAA-NNNN.
+ *  (count + 1 choca con un folio existente en cuanto se borra un documento que no sea el último) */
+function maxUsedNumber(values: (string | null)[], head: string): number {
+  let max = 0;
+  for (const v of values) {
+    const n = Number((v ?? '').slice(head.length));
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max;
+}
+
+const padSequence = (n: number) => String(n).padStart(4, '0');
+
 export async function nextFolio(): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await db.quotation.count({ where: { kind: 'MUEBLE' } });
-  return `COT-${year}-${String(count + 1).padStart(4, '0')}`;
+  const head = `COT-${new Date().getFullYear()}-`;
+  const rows = await db.quotation.findMany({ where: { folio: { startsWith: head } }, select: { folio: true } });
+  return head + padSequence(maxUsedNumber(rows.map((r) => r.folio), head) + 1);
 }
 
 /** Folio consecutivo de maquila: MAQ-YYYY-NNNN (secuencia independiente) */
 export async function nextMaquilaFolio(): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await db.quotation.count({ where: { kind: 'MAQUILA' } });
-  return `MAQ-${year}-${String(count + 1).padStart(4, '0')}`;
+  const head = `MAQ-${new Date().getFullYear()}-`;
+  const rows = await db.quotation.findMany({ where: { folio: { startsWith: head } }, select: { folio: true } });
+  return head + padSequence(maxUsedNumber(rows.map((r) => r.folio), head) + 1);
 }
 
 /** Material con costo/m² efectivo (hoja ÷ m² × merma) para cálculo server-side */
@@ -167,9 +180,13 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
 
   const kind = (existing.kind as 'MUEBLE' | 'MAQUILA') ?? 'MUEBLE';
   const esPedido = !!existing.orderCode;
+  // Proyecto de distribuidor: la fábrica lo ajusta mientras está Por aprobar y el distribuidor lo
+  // corrige cuando la fábrica lo rechaza; nunca vuelve a borrador una vez enviada la venta
   const editables = esPedido
     ? ['PRODUCCION', 'TERMINADO']
-    : ['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA'];
+    : existing.source === 'DISTRIBUIDOR'
+      ? ['BORRADOR', 'ENVIADA', 'POR_APROBAR', 'RECHAZADA']
+      : ['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA'];
   if (!editables.includes(existing.status)) {
     throw new Error(
       esPedido
@@ -347,13 +364,35 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
 }
 
 export async function nextOrderCode(): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await db.quotation.count({ where: { orderCode: { not: null } } });
-  return `PED-${year}-${String(count + 1).padStart(4, '0')}`;
+  const head = `PED-${new Date().getFullYear()}-`;
+  const rows = await db.quotation.findMany({ where: { orderCode: { startsWith: head } }, select: { orderCode: true } });
+  return head + padSequence(maxUsedNumber(rows.map((r) => r.orderCode), head) + 1);
 }
 
-/** Cálculo compartido entre crear y actualizar cotizaciones */
-async function computeQuotation(input: QuotationCreateInput) {
+/** true si el error es la violación de una restricción unique de Prisma */
+export function isUniqueViolation(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && 'code' in e && (e as { code?: unknown }).code === 'P2002';
+}
+
+/** Dos usuarios pueden competir por el mismo folio: reintenta con el siguiente número.
+ *  Solo reintenta violaciones de unique, y el reintento es seguro porque el documento se crea
+ *  en una sola escritura (la bitácora del CRM se registra hasta después). */
+async function withUniqueRetry<T>(create: () => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await create();
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+/** Cálculo compartido entre crear y actualizar cotizaciones.
+ *  Exportado para el portal de distribuidores: mismo motor, nunca precios calculados fuera de él. */
+export async function computeQuotation(input: QuotationCreateInput) {
   const settings = await getSettings();
   const factor = input.factor ?? settings.saleFactor;
   const labor = input.laborPerUnit ?? settings.laborPerUnit;
@@ -421,7 +460,10 @@ async function computeMaquilaQuotation(input: QuotationCreateInput) {
   const bandRate = input.edgeBandServiceCostMl ?? settings.edgeBandServiceCostMl;
 
   const byPieces = !!input.maquilaPieces?.length;
-  const wanted = byPieces
+  // Si además del despiece vienen líneas de material ya capturadas, se respetan (al duplicar un
+  // documento se copian sus hojas reales); solo con las piezas se estiman a partir de ellas
+  const keepLines = byPieces && !!input.maquilaLines?.length;
+  const wanted = byPieces && !keepLines
     ? Array.from(new Set(input.maquilaPieces!.map((p) => p.materialId).filter((x): x is string => !!x)))
     : (input.maquilaLines ?? []).map((l) => l.materialId);
   if (!wanted.length) throw new Error('Agrega al menos un material a la cotización de maquila');
@@ -431,7 +473,7 @@ async function computeMaquilaQuotation(input: QuotationCreateInput) {
   let derivedLines: MaquilaLineCreateInput[];
   let estimatedCuts: number | null = null;
 
-  if (byPieces) {
+  if (byPieces && !keepLines) {
     const pieceLikes: MaquilaPieceLike[] = input.maquilaPieces!.map((p) => ({
       name: p.name,
       qty: p.qty,
@@ -492,11 +534,17 @@ async function computeMaquilaQuotation(input: QuotationCreateInput) {
   };
 }
 
-/** Convierte 'yyyy-MM-dd' (medianoche local) o ISO a Date; null si viene vacío o inválido */
-function parseDeliveryDate(value: string | null | undefined): Date | null {
+/** Convierte 'yyyy-MM-dd' o ISO a Date; null si viene vacío o inválido. Una fecha sin hora se
+ *  guarda a mediodía UTC (no a medianoche): así cae en el mismo día del calendario cualquiera
+ *  que sea la zona horaria del servidor y del navegador. */
+export function parseDeliveryDate(value: string | null | undefined): Date | null {
   if (!value) return null;
   const v = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(`${v}T00:00:00`);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const only = new Date(`${v}T12:00:00Z`);
+    // Fechas imposibles (p. ej. 30 de febrero) ruedan al mes siguiente en vez de fallar
+    return Number.isNaN(only.getTime()) || only.toISOString().slice(0, 10) !== v ? null : only;
+  }
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 }
@@ -514,6 +562,10 @@ async function deliveryDateFor(
 }
 
 export async function createQuotationFromInput(input: QuotationCreateInput) {
+  return withUniqueRetry(() => createQuotationFromInputOnce(input));
+}
+
+async function createQuotationFromInputOnce(input: QuotationCreateInput) {
   if ((input.kind ?? 'MUEBLE') === 'MAQUILA') return createMaquilaFromInput(input);
 
   const { factor, labor, distributorDiscount, totals } = await computeQuotation(input);
@@ -526,7 +578,7 @@ export async function createQuotationFromInput(input: QuotationCreateInput) {
       clientId: input.clientId ?? null,
       folio,
       kind: 'MUEBLE',
-      source: esPortal ? 'PORTAL' : 'TIENDA',
+      source: input.source === 'PORTAL' ? 'PORTAL' : input.source === 'DISTRIBUIDOR' ? 'DISTRIBUIDOR' : 'TIENDA',
       clientName: input.clientName,
       clientPhone: input.clientPhone ?? null,
       clientEmail: input.clientEmail ?? null,
@@ -653,10 +705,12 @@ async function createMaquilaFromInput(input: QuotationCreateInput) {
 
 /** CRM: registra la cotización como interacción del cliente vinculado */
 async function logQuotationInteraction(
-  quotation: { id: string; folio: string; clientId: string | null; totalWithIva: number; status: string },
+  quotation: { id: string; folio: string; clientId: string | null; totalWithIva: number; status: string; source?: string },
   partCount: number
 ) {
   if (!quotation.clientId) return;
+  // Los proyectos del distribuidor se registran en su CRM al venderse, no en cada guardado
+  if (quotation.source === 'DISTRIBUIDOR') return;
   const client = await db.client.findUnique({ where: { id: quotation.clientId } });
   if (!client) return;
   const esSolicitud = quotation.status === 'SOLICITUD';
@@ -726,6 +780,19 @@ export async function getAuditAlerts() {
   }
   if (!settings.maderadoMaterialId) {
     alerts.push({ level: 'error', message: 'No hay material maderado configurado (acabado MADERADO no funcionará)' });
+  }
+  // Acabados sin material de cuerpo o de frentes: sus piezas se cotizan con costo de tablero 0
+  const profiles = await db.finishProfile.findMany({ where: { active: true } });
+  for (const p of profiles) {
+    if (p.usePieceMaterials) continue;
+    const missing = [!p.bodyMaterialId && 'cuerpo', !p.frontMaterialId && 'frentes'].filter(Boolean);
+    if (missing.length) {
+      alerts.push({
+        level: 'error',
+        message: `Acabado "${p.name}" sin material de ${missing.join(' ni de ')}`,
+        detail: 'Los muebles cotizados con ese acabado salen sin costo de tablero',
+      });
+    }
   }
   return alerts;
 }

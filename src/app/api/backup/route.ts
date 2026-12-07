@@ -8,6 +8,7 @@ import {
   createDbSnapshot,
   restoreDbSnapshot,
   exportDatabaseJson,
+  forceWalCheckpoint,
 } from '@/lib/server/backup';
 
 export async function GET(req: NextRequest) {
@@ -22,6 +23,10 @@ export async function GET(req: NextRequest) {
       if (!fs.existsSync(dbPath)) {
         return NextResponse.json({ error: 'Archivo de base de datos no encontrado' }, { status: 404 });
       }
+
+      // Forzar checkpoint de WAL antes de leer: con WAL las últimas transacciones
+      // pueden seguir solo en el archivo -wal y el .db saldría desactualizado
+      await forceWalCheckpoint();
 
       const fileBuffer = fs.readFileSync(dbPath);
       const dateStr = new Date().toISOString().split('T')[0];

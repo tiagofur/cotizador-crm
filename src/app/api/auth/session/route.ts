@@ -5,7 +5,8 @@ import { getSettings } from '@/lib/server/queries';
 
 /** Sesión actual. needsBootstrap=true cuando aún no existe ningún usuario (primer arranque). */
 export async function GET(req: NextRequest) {
-  const [user, usersCount] = await Promise.all([getAuthUser(req), db.user.count().catch(() => 0)]);
+  // Si la tabla no se puede consultar (BD en restauración), count=1 evita ofrecer el alta de admin
+  const [user, usersCount] = await Promise.all([getAuthUser(req), db.user.count().catch(() => 1)]);
   let companyName: string | null = null;
   try {
     companyName = (await getSettings()).companyName ?? null;

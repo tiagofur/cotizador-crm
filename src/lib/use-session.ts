@@ -2,7 +2,7 @@
 
 /* Hook de sesión: una consulta a /api/auth/session por carga de página. */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { SessionUserDTO } from '@/lib/types';
 
 export interface SessionState {
@@ -11,22 +11,28 @@ export interface SessionState {
   needsBootstrap: boolean;
   companyName: string | null;
   loading: boolean;
+  /** Vuelve a consultar la sesión (p. ej. tras cambiar la contraseña temporal) */
+  refresh: () => Promise<void>;
 }
 
 export function useSession(): SessionState {
-  const [state, setState] = useState<SessionState>({
-    user: null,
+  const [state, setState] = useState({
+    user: null as SessionUserDTO | null,
     needsBootstrap: false,
-    companyName: null,
+    companyName: null as string | null,
     loading: true,
   });
+
+  const apply = useCallback((data: Omit<SessionState, 'loading' | 'refresh'>) => {
+    setState({ ...data, loading: false });
+  }, []);
 
   useEffect(() => {
     let alive = true;
     fetch('/api/auth/session', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((data: Omit<SessionState, 'loading'>) => {
-        if (alive) setState({ ...data, loading: false });
+      .then((data: Omit<SessionState, 'loading' | 'refresh'>) => {
+        if (alive) apply(data);
       })
       .catch(() => {
         if (alive) setState((s) => ({ ...s, loading: false }));
@@ -34,12 +40,20 @@ export function useSession(): SessionState {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [apply]);
 
-  return state;
+  const refresh = useCallback(async () => {
+    try {
+      apply(await (await fetch('/api/auth/session', { cache: 'no-store' })).json());
+    } catch {
+      setState((s) => ({ ...s, loading: false }));
+    }
+  }, [apply]);
+
+  return { ...state, refresh };
 }
 
 /** A dónde mandar al usuario según su rol tras iniciar sesión. */
 export function homeForRole(role: string): string {
-  return role === 'CLIENTE' ? '/portal' : '/';
+  return role === 'CLIENTE' || role === 'DISTRIBUIDOR' ? '/portal' : '/';
 }

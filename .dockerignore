@@ -22,3 +22,6 @@ server.log
 *.swo
 .DS_Store
 worklog.md
+
+# Subidas locales del administrador (van en un volumen)
+public/uploads/muebles

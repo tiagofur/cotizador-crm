@@ -1,8 +1,9 @@
 'use client';
 
 /* ============================================================
- * StalledClientsView — Clientes estancados (sin contacto >21 días
- * en etapa activa) con acciones rápidas de contacto
+ * StalledClientsView — Clientes estancados (sin contacto más
+ * del umbral de días de Configuración, en etapa activa) con
+ * acciones rápidas de contacto
  * ============================================================ */
 
 import { useState } from 'react';
@@ -32,16 +33,25 @@ interface Props {
   onClientUpdated: (client: ClientDTO) => void;
 }
 
-const SEVERITY: Record<'warm' | 'cold' | 'frozen', { dot: string; badge: string; label: string }> = {
-  warm: { dot: 'bg-amber-400', badge: 'border-amber-200 bg-amber-50 text-amber-700', label: '22–30 días' },
-  cold: { dot: 'bg-orange-500', badge: 'border-orange-200 bg-orange-50 text-orange-700', label: '31–60 días' },
-  frozen: { dot: 'bg-red-500', badge: 'border-red-200 bg-red-50 text-red-600', label: '60+ días' },
+type Severity = 'warm' | 'cold' | 'frozen';
+
+const SEVERITY: Record<Severity, { dot: string; badge: string }> = {
+  warm: { dot: 'bg-amber-400', badge: 'border-amber-200 bg-amber-50 text-amber-700' },
+  cold: { dot: 'bg-orange-500', badge: 'border-orange-200 bg-orange-50 text-orange-700' },
+  frozen: { dot: 'bg-red-500', badge: 'border-red-200 bg-red-50 text-red-600' },
 };
 
-function severity(d: number): 'warm' | 'cold' | 'frozen' {
+function severity(d: number): Severity {
   if (d > 60) return 'frozen';
   if (d > 30) return 'cold';
   return 'warm';
+}
+
+/** Rango que se muestra en la etiqueta: arranca justo después del umbral configurado */
+function severityLabel(sev: Severity, threshold: number): string {
+  if (sev === 'frozen') return '60+ días';
+  if (sev === 'cold') return '31–60 días';
+  return threshold < 30 ? `${threshold + 1}–30 días` : 'hasta 30 días';
 }
 
 export default function StalledClientsView({ clients, onClientUpdated }: Props) {
@@ -86,7 +96,7 @@ export default function StalledClientsView({ clients, onClientUpdated }: Props) 
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
             <Snowflake className="w-8 h-8 text-emerald-300" aria-hidden />
             <p className="text-sm text-stone-500">
-              Ningún cliente activo lleva más de 21 días sin contacto. ¡Pipeline caliente! 🔥
+              Ningún cliente activo lleva más de {threshold} días sin contacto. ¡Pipeline caliente! 🔥
             </p>
           </div>
         ) : (
@@ -134,7 +144,7 @@ export default function StalledClientsView({ clients, onClientUpdated }: Props) 
                           />
                           <span className="text-sm tabular-nums">{d} días</span>
                           <Badge variant="outline" className={cn('hidden sm:inline-flex', SEVERITY[sev].badge)}>
-                            {SEVERITY[sev].label}
+                            {severityLabel(sev, threshold)}
                           </Badge>
                         </span>
                       </TableCell>

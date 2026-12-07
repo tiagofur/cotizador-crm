@@ -3,14 +3,17 @@ import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import { createQuotationFromInput, quotationInclude, type QuotationCreateInput } from '@/lib/server/queries';
 import { sanitizeNums } from '@/lib/num';
+import { internalDocumentsWhere } from '@/lib/server/distributors';
 
-const Q_NUM_KEYS = ['factorSnapshot', 'laborSnapshot', 'furnitureCost', 'furnitureSale', 'countertopMl', 'countertopCost', 'countertopSale', 'ivaAmount', 'totalWithIva', 'distributorFurniture', 'distributorCountertop', 'distributorIva', 'distributorTotal', 'cutUnitCost', 'edgeBandUnitCost', 'materialsTotal', 'servicesTotal'];
+const Q_NUM_KEYS = ['factorSnapshot', 'laborSnapshot', 'furnitureCost', 'furnitureSale', 'countertopMl', 'countertopCost', 'countertopSale', 'ivaAmount', 'totalWithIva', 'distributorFurniture', 'distributorCountertop', 'distributorIva', 'distributorTotal', 'customerSubtotal', 'customerIva', 'customerTotal', 'customerMarkup', 'cutUnitCost', 'edgeBandUnitCost', 'materialsTotal', 'servicesTotal'];
 const MAQUILA_LINE_NUM_KEYS = ['edgeBandMl', 'unitSheetCost', 'unitBandCostMl'];
 
 export async function GET(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
+  // Los proyectos de distribuidor entran al flujo interno cuando registran su venta
   const quotations = await db.quotation.findMany({
+    where: internalDocumentsWhere,
     include: quotationInclude,
     orderBy: { createdAt: 'desc' },
   });

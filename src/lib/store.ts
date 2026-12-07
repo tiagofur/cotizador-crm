@@ -17,6 +17,12 @@ interface AppState {
   /** Cotización en edición (el cotizador la hidrata y guarda sobre ella) */
   editingQuotation: QuotationDTO | null;
   setEditingQuotation: (q: QuotationDTO | null) => void;
+  /** Documento preseleccionado en la pestaña Optimización (atajo desde Cotizaciones) */
+  optimizationTargetId: string | null;
+  setOptimizationTargetId: (id: string | null) => void;
+  /** Cliente preseleccionado en el cotizador («Cotizar» desde su ficha del CRM); el cotizador lo consume y lo limpia */
+  quotationClientId: string | null;
+  setQuotationClientId: (id: string | null) => void;
   clients: ClientDTO[];
   loadingCatalog: boolean;
   loadingQuotations: boolean;
@@ -33,6 +39,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   quotations: [],
   editingQuotation: null,
   setEditingQuotation: (q) => set({ editingQuotation: q }),
+  optimizationTargetId: null,
+  setOptimizationTargetId: (id) => set({ optimizationTargetId: id }),
+  quotationClientId: null,
+  setQuotationClientId: (id) => set({ quotationClientId: id }),
   clients: [],
   loadingCatalog: false,
   loadingQuotations: false,

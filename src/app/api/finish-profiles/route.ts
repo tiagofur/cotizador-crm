@@ -4,6 +4,10 @@ import { db } from '@/lib/db';
 
 const BUILT_IN = ['BLANCO', 'MADERADO'];
 
+/** Un acabado que no usa el material de cada pieza necesita cuerpo Y frentes: si falta uno,
+ *  esas piezas se cotizan sin tablero (costo 0) sin que nadie lo note. */
+const NEEDS_MATERIALS = 'El acabado necesita material de cuerpo y de frentes: sin ellos los muebles se cotizan sin tablero';
+
 export async function GET(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
@@ -25,6 +29,9 @@ export async function POST(req: NextRequest) {
     }
     if (await db.finishProfile.findFirst({ where: { name } })) {
       return NextResponse.json({ error: 'Ya existe un acabado con ese nombre' }, { status: 409 });
+    }
+    if (!Boolean(body.usePieceMaterials) && (!body.bodyMaterialId || !body.frontMaterialId)) {
+      return NextResponse.json({ error: NEEDS_MATERIALS }, { status: 400 });
     }
     const last = await db.finishProfile.findFirst({ orderBy: { order: 'desc' } });
     const profile = await db.finishProfile.create({
@@ -68,6 +75,19 @@ export async function PATCH(req: NextRequest) {
     if (body.frontMaterialId !== undefined) data.frontMaterialId = body.frontMaterialId || null;
     if (body.active !== undefined) data.active = Boolean(body.active);
     if (body.order !== undefined) data.order = Number(body.order);
+    // Se valida el resultado del cambio, no solo lo que trae el body. Solo cuando la petición
+    // toca los materiales: desactivar un acabado mal configurado siempre debe ser posible.
+    const touchesMaterials = data.usePieceMaterials !== undefined || data.bodyMaterialId !== undefined || data.frontMaterialId !== undefined;
+    if (touchesMaterials) {
+      const existing = await db.finishProfile.findUnique({ where: { id } });
+      if (!existing) return NextResponse.json({ error: 'Acabado no encontrado' }, { status: 404 });
+      const usePieceMaterials = (data.usePieceMaterials ?? existing.usePieceMaterials) as boolean;
+      const bodyMaterialId = (data.bodyMaterialId ?? existing.bodyMaterialId) as string | null;
+      const frontMaterialId = (data.frontMaterialId ?? existing.frontMaterialId) as string | null;
+      if (!usePieceMaterials && (!bodyMaterialId || !frontMaterialId)) {
+        return NextResponse.json({ error: NEEDS_MATERIALS }, { status: 400 });
+      }
+    }
     const profile = await db.finishProfile.update({
       where: { id },
       data,

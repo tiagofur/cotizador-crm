@@ -62,6 +62,7 @@ import {
 } from '@/lib/types';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { waPhone } from '@/lib/crm';
 import LogInteractionDialog from '@/components/crm/log-interaction-dialog';
 
 interface Props {
@@ -181,8 +182,11 @@ export default function ClientDetail({
         const data = await res.json();
         throw new Error(data?.error || 'Error al eliminar');
       }
+      const data = await res.json();
       setHistory((h) => h.filter((i) => i.id !== deleting.id));
       toast.success('Interacción eliminada');
+      // El último contacto se recalculó en el servidor: la ficha y la lista deben mostrarlo
+      if (data?.client) onClientUpdated(data.client as ClientDTO);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Error al eliminar');
     } finally {
@@ -242,7 +246,7 @@ export default function ClientDetail({
           </div>
         </DialogHeader>
 
-        {/* Datos de contacto */}
+        {/* Datos de contacto: sin plantillas de WhatsApp se abre el chat directo si el teléfono es válido */}
         <div className="grid sm:grid-cols-2 gap-2 text-sm">
           {client.phone && (onWhatsApp ? (
             <button
@@ -254,9 +258,9 @@ export default function ClientDetail({
               <span className="truncate">{client.phone}</span>
               <Send className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden />
             </button>
-          ) : (
+          ) : waPhone(client.phone) ? (
             <a
-              href={`https://wa.me/52${client.phone.replace(/\D/g, '')}`}
+              href={`https://wa.me/${waPhone(client.phone)}`}
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-2 min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 hover:border-emerald-300 hover:bg-emerald-50 transition-colors"
@@ -264,6 +268,11 @@ export default function ClientDetail({
               <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
               <span className="truncate">{client.phone}</span>
             </a>
+          ) : (
+            <div className="flex items-center gap-2 min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+              <MessageCircle className="w-4 h-4 text-stone-400 shrink-0" aria-hidden />
+              <span className="truncate">{client.phone}</span>
+            </div>
           ))}
           {client.email && (
             <a
@@ -305,7 +314,7 @@ export default function ClientDetail({
             </span>
           )}
           <span>
-            {client.quotationsCount} cotización{client.quotationsCount === 1 ? '' : 'es'}
+            {client.quotationsCount} cotizaci{client.quotationsCount === 1 ? 'ón' : 'ones'}
           </span>
         </div>
 
@@ -366,7 +375,7 @@ export default function ClientDetail({
                       onClick={() => setDeleting(it)}
                       aria-label="Eliminar interacción"
                       title="Eliminar interacción"
-                      className="h-7 w-7 flex items-center justify-center rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-opacity"
+                      className="h-7 w-7 flex items-center justify-center rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-opacity"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden />
                     </button>
@@ -375,7 +384,7 @@ export default function ClientDetail({
                       onClick={() => setEditing(it)}
                       aria-label="Editar interacción"
                       title="Editar interacción"
-                      className="h-7 w-7 flex items-center justify-center rounded-md text-stone-300 hover:text-amber-600 hover:bg-amber-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
+                      className="h-7 w-7 flex items-center justify-center rounded-md text-stone-300 hover:text-amber-600 hover:bg-amber-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
                     >
                       <Pencil className="w-3.5 h-3.5" aria-hidden />
                     </button>

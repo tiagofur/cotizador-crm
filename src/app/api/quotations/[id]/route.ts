@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
-import { COTIZACION_STATUSES, PEDIDO_STATUSES, type QuotationStatus } from '@/lib/types';
-import { updateQuotationFromInput, quotationInclude } from '@/lib/server/queries';
+import type { QuotationStatus } from '@/lib/types';
+import { statusChangeProblem } from '@/lib/quotation-status';
+import { updateQuotationFromInput, quotationInclude, parseDeliveryDate } from '@/lib/server/queries';
+import { syncLastContact } from '@/lib/server/crm';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -30,42 +32,35 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body.clientPhone !== undefined) data.clientPhone = body.clientPhone;
     if (body.clientEmail !== undefined) data.clientEmail = body.clientEmail;
     if (body.notes !== undefined) data.notes = body.notes;
-    // Fecha estimada de entrega manual ('yyyy-MM-dd' → medianoche local; null para limpiar)
+    // Fecha estimada de entrega manual ('yyyy-MM-dd' o ISO; null para limpiar)
     if (body.estimatedDeliveryAt !== undefined) {
       const v = body.estimatedDeliveryAt;
       if (v === null || v === '') {
         data.estimatedDeliveryAt = null;
-      } else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
-        data.estimatedDeliveryAt = new Date(`${v.trim()}T00:00:00`);
       } else {
-        const d = new Date(v);
-        if (Number.isNaN(d.getTime())) {
-          return NextResponse.json({ error: 'La fecha de entrega no es válida' }, { status: 400 });
-        }
-        data.estimatedDeliveryAt = d;
+        const parsed = typeof v === 'string' ? parseDeliveryDate(v) : null;
+        if (!parsed) return NextResponse.json({ error: 'La fecha de entrega no es válida' }, { status: 400 });
+        data.estimatedDeliveryAt = parsed;
       }
     }
+    // Los estados válidos dependen del documento (pedido o cotización, y su origen): misma regla
+    // que usa la pantalla para armar su lista
     if (body.status !== undefined) {
       const current = await db.quotation.findUnique({
         where: { id },
-        select: { orderCode: true, cutsEstimated: true },
+        select: { orderCode: true, cutsEstimated: true, source: true, status: true },
       });
       if (!current) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
-      const allowed = current.orderCode ? PEDIDO_STATUSES : COTIZACION_STATUSES;
-      if (!allowed.includes(body.status as QuotationStatus)) {
-        return NextResponse.json(
-          { error: `Un ${current.orderCode ? 'pedido' : 'cotización'} no puede tener ese estado` },
-          { status: 400 }
-        );
-      }
-      // La pre-cotización del portal no se formaliza con cortes estimados
-      const formaliza = !['SOLICITUD', 'CANCELADA', 'RECHAZADA'].includes(body.status as QuotationStatus);
-      if (formaliza && current.cutsEstimated) {
-        return NextResponse.json(
-          { error: 'La solicitud tiene cortes estimados: captura las pasadas de sierra reales antes de enviarla' },
-          { status: 400 }
-        );
-      }
+      const problem = statusChangeProblem(
+        {
+          orderCode: current.orderCode,
+          source: current.source,
+          status: current.status,
+          cutsEstimated: !!current.cutsEstimated,
+        },
+        body.status as QuotationStatus
+      );
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       data.status = body.status;
     }
     const quotation = await db.quotation.update({ where: { id }, data, include: quotationInclude });
@@ -106,7 +101,35 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   if (denied) return denied;
   const { id } = await params;
   try {
-    await db.quotation.delete({ where: { id } });
+    const existing = await db.quotation.findUnique({
+      where: { id },
+      select: { folio: true, orderCode: true, clientId: true },
+    });
+    if (!existing) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+    await db.$transaction(async (tx) => {
+      await tx.quotation.delete({ where: { id } });
+      // La nota que el documento dejó en el historial de su cliente del CRM se va con él:
+      // si se quedara, diría que se envió una cotización que ya no existe
+      if (existing.clientId) {
+        await tx.interaction.deleteMany({
+          where: {
+            clientId: existing.clientId,
+            type: 'COTIZACION',
+            subject: {
+              in: [
+                `Cotización ${existing.folio}`,
+                `Solicitud ${existing.folio} (portal)`,
+                ...(existing.orderCode
+                  ? [`Pedido ${existing.orderCode}`, `Pedido aprobado: ${existing.orderCode}`]
+                  : []),
+              ],
+            },
+          },
+        });
+      }
+    });
+    // Sin esa nota, el "último contacto" del cliente puede corresponder a otra interacción
+    if (existing.clientId) await syncLastContact(existing.clientId);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Error al eliminar cotización' }, { status: 400 });

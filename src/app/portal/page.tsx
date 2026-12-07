@@ -1,14 +1,16 @@
 'use client';
 
-/* Portal del cliente (rol CLIENTE). Fase 4 del plan de usuarios: aquí vivirán
-   las solicitudes de cotización MUEBLE/MAQUILA y el listado "mis cotizaciones". */
+/* Portal por rol: el distribuidor gestiona sus proyectos de cocinas; el cliente
+   directo conserva el placeholder hasta que exista su propio flujo. */
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from '@/lib/use-session';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Hammer, Loader2, LogOut } from 'lucide-react';
+import DistributorPortal from '@/components/portal/distributor-portal';
 
 export default function PortalPage() {
   const router = useRouter();
@@ -17,21 +19,27 @@ export default function PortalPage() {
   useEffect(() => {
     if (loading) return;
     if (!user) router.replace('/login');
-    else if (user.role !== 'CLIENTE') router.replace('/');
+    else if (user.role !== 'CLIENTE' && user.role !== 'DISTRIBUIDOR') router.replace('/');
   }, [loading, user, router]);
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      toast.error('No se pudo conectar con el servidor');
+      return;
+    }
     router.replace('/login');
   };
 
-  if (loading || !user || user.role !== 'CLIENTE') {
+  if (loading || !user || (user.role !== 'CLIENTE' && user.role !== 'DISTRIBUIDOR')) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-50">
         <Loader2 className="w-6 h-6 animate-spin text-stone-400" aria-label="Cargando" />
       </div>
     );
   }
+  if (user.role === 'DISTRIBUIDOR') return <DistributorPortal />;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-stone-50 px-4">

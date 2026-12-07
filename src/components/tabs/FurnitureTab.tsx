@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Plus, Search, SearchX } from 'lucide-react';
+import { Archive, ArchiveRestore, Loader2, Plus, Search, SearchX } from 'lucide-react';
 import type { TabProps } from '@/app/page';
 import { useAppStore, priceOf } from '@/lib/store';
 import { money, dims } from '@/lib/format';
@@ -57,6 +57,9 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
   const [mode, setMode] = useState<'read' | 'edit'>('read');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  /* Los muebles retirados del catálogo se ocultan por defecto (siguen en cotizaciones viejas) */
+  const [showRetired, setShowRetired] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState(false);
   const returnScroll = useRef(0);
   const firstRender = useRef(true);
 
@@ -77,10 +80,12 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
   }, [catalog]);
 
+  const retiredCount = (catalog?.furniture ?? []).filter((f) => !f.active).length;
+
   const filtered = useMemo(() => {
     const all: FurnitureDTO[] = catalog?.furniture ?? [];
     const q = normalizeText(search.trim());
-    let list = all;
+    let list = showRetired ? all : all.filter((f) => f.active);
     if (q) {
       list = list.filter((f) => normalizeText(f.code).includes(q) || normalizeText(f.name).includes(q));
     }
@@ -93,7 +98,7 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
       list = [...list].sort((a, b) => priceOf(catalog, a, 'BLANCO') - priceOf(catalog, b, 'BLANCO'));
     }
     return list;
-  }, [catalog, search, category, sort]);
+  }, [catalog, search, category, sort, showRetired]);
 
   const selected: FurnitureDTO | null = catalog?.furniture.find((f) => f.id === selectedId) ?? null;
   const showEditor = open && mode === 'edit';
@@ -117,6 +122,30 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
     setConfirmDelete(false);
   }
 
+  /* Retirar del catálogo (deja de ofrecerse al cotizar) o volver a ponerlo */
+  async function toggleActive() {
+    if (!selected) return;
+    setToggleBusy(true);
+    try {
+      const res = await fetch(`/api/furniture/${selected.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: !selected.active }),
+      });
+      if (!res.ok) throw new Error('No se pudo actualizar el mueble');
+      toast.success(
+        selected.active
+          ? `Mueble ${selected.code} retirado del catálogo. Las cotizaciones existentes no cambian.`
+          : `Mueble ${selected.code} de nuevo en el catálogo`
+      );
+      await fetchCatalog();
+    } catch {
+      toast.error('No se pudo actualizar el mueble');
+    } finally {
+      setToggleBusy(false);
+    }
+  }
+
   async function handleDelete() {
     if (!selected) return;
     setDeleteBusy(true);
@@ -127,7 +156,12 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
         toast.error(data?.error || 'No se pudo eliminar el mueble');
         return;
       }
-      toast.success(`Mueble ${selected.code} eliminado`);
+      const data = (await res.json().catch(() => null)) as { deactivated?: boolean } | null;
+      if (data?.deactivated) {
+        toast.info(`El mueble ${selected.code} ya está en cotizaciones: se retiró del catálogo en lugar de borrarse`);
+      } else {
+        toast.success(`Mueble ${selected.code} eliminado`);
+      }
       closeDialog();
       setSelectedId(null);
       await fetchCatalog();
@@ -176,6 +210,8 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
             furniture={selected}
             onEdit={() => setMode('edit')}
             onDelete={() => setConfirmDelete(true)}
+            onToggleActive={() => void toggleActive()}
+            toggleBusy={toggleBusy}
             onClose={closeDialog}
           />
         ) : null}
@@ -257,6 +293,18 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
                 ))}
               </SelectContent>
             </Select>
+            {retiredCount > 0 && (
+              <Button
+                type="button"
+                variant={showRetired ? 'secondary' : 'outline'}
+                onClick={() => setShowRetired((v) => !v)}
+                aria-pressed={showRetired}
+                className={showRetired ? 'border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200' : undefined}
+              >
+                <Archive className="h-4 w-4" aria-hidden />
+                {showRetired ? 'Ocultar retirados' : `Retirados (${retiredCount})`}
+              </Button>
+            )}
             <Button
               type="button"
               onClick={openNew}
@@ -268,7 +316,11 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
           </div>
         </div>
         <p className="mt-2 text-xs text-stone-500" role="status" aria-live="polite">
-          Mostrando <strong className="text-stone-700">{filtered.length}</strong> de {catalog.furniture.length} muebles
+          Mostrando <strong className="text-stone-700">{filtered.length}</strong> de{' '}
+          <strong className="text-stone-700">
+            {showRetired ? catalog.furniture.length : catalog.furniture.length - retiredCount}
+          </strong>{' '}
+          muebles
         </p>
       </div>
 
@@ -304,7 +356,14 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
                 className="group block w-full overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
                 <div className="relative">
-                  <FurnitureImage url={f.imageUrl} alt={`Imagen de ${f.name}`} className="h-40 w-full" />
+                  <FurnitureImage
+                    url={f.imageUrl}
+                    alt={`Imagen de ${f.name}`}
+                    className={'h-40 w-full' + (f.active ? '' : ' opacity-50')}
+                  />
+                  {!f.active && (
+                    <Badge className="absolute left-2 top-2 border-transparent bg-stone-700 text-white">Retirado</Badge>
+                  )}
                   {f.appliesCountertop && (
                     <Badge className="absolute right-2 top-2 border-transparent bg-amber-600 text-white">
                       Cubierta
@@ -352,8 +411,8 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>¿Eliminar el mueble {selected?.code}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Se eliminarán también sus piezas y herrajes. Esta acción no se puede deshacer. Si el mueble está usado en
-              cotizaciones, el sistema no permitirá eliminarlo.
+              Si aún no se ha cotizado, se elimina junto con sus piezas y herrajes y no se puede deshacer. Si ya
+              aparece en cotizaciones, en lugar de borrarse se retirará del catálogo y podrás reactivarlo después.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -6,34 +6,19 @@ import fs from 'fs';
 import path from 'path';
 import { db } from '@/lib/db';
 import { getSettings, getFinishProfile } from '@/lib/server/queries';
+import { PDF_BRAND as BRAND, pdfDate as fmtDate, pdfMoney as money } from '@/lib/server/pdf-brand';
 
 type Params = { params: Promise<{ id: string }> };
 
-const quotationInclude = { items: { orderBy: { id: 'asc' as const } }, countertopMaterial: true };
+const quotationInclude = {
+  items: { orderBy: { id: 'asc' as const } },
+  countertopMaterial: true,
+  client: { select: { name: true, phone: true, email: true } },
+};
 const maquilaInclude = {
   maquilaLines: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: { material: true } },
   maquilaPieces: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: { material: true } },
 };
-
-function money(n: number): string {
-  return '$' + (n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-function fmtDate(d: Date): string {
-  return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
-}
-
-/* Paleta de marca Nahú Cocinas (folleto maquila 2026) */
-const BRAND = {
-  green: '#2f5d46', // banda del encabezado
-  greenDark: '#274c3a',
-  gold: '#b89858', // acentos (línea, totales)
-  goldDark: '#8a6a33',
-  cream: '#f3ecdb',
-  bark: '#4a3b31', // pie
-  barkDark: '#3a2e26',
-  ink: '#26241f',
-  gray: '#5d5748',
-} as const;
 
 function buildPdf(doc: PDFKit.PDFDocument, data: {
   company: { companyName: string; companyPhone: string | null; companyEmail: string | null; companyAddress: string | null };
@@ -45,6 +30,8 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
   furnitureSale: number; countertopName: string | null; countertopMl: number; countertopCost: number; countertopSale: number;
   subtotal: number; ivaAmount: number; total: number;
   applyDistributor: boolean; distributorFurniture: number; distributorCountertop: number; distributorIva: number; distributorTotal: number;
+  /** Pedido de distribuidor: el destinatario es el distribuidor y solo se le muestra su precio */
+  distributorOnly?: boolean;
 }, imagesDir: string) {
   const left = 40;
   const right = 555.28;
@@ -95,17 +82,18 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
 
   /* ---------- Cliente y metadatos ---------- */
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#78716c').text('CLIENTE', left, y);
-  doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#1c1917').text(data.clientName || 'Público General', left, y + 13);
+  doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#1c1917')
+    .text(data.clientName || 'Público General', left, y + 13, { width: 300, lineBreak: false, ellipsis: true, height: 12 });
   let titleOffset = 0;
   if (data.title) {
     doc.font('Helvetica-Oblique').fontSize(8.5).fillColor('#78716c')
-      .text(data.title, left, y + 27, { lineBreak: false });
+      .text(data.title, left, y + 27, { width: right - 240 - left, lineBreak: false, ellipsis: true, height: 11 });
     titleOffset = 11;
   }
   const clientInfo: string[] = [];
   if (data.clientPhone) clientInfo.push(`Tel: ${data.clientPhone}`);
   if (data.clientEmail) clientInfo.push(data.clientEmail);
-  if (clientInfo.length) doc.font('Helvetica').fontSize(8.5).fillColor('#78716c').text(clientInfo.join('  ·  '), left, y + 28 + titleOffset);
+  if (clientInfo.length) doc.font('Helvetica').fontSize(8.5).fillColor('#78716c').text(clientInfo.join('  ·  '), left, y + 28 + titleOffset, { width: 300, lineBreak: false, ellipsis: true, height: 11 });
 
   const metaX = right - 220;
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#78716c').text('ACABADO', metaX, y);
@@ -209,14 +197,17 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
         .fillColor(opts?.color || '#1c1917').text(value, bx, y, { width: blockW, align: 'right' });
       y += opts?.size === 13 ? 22 : 15;
     };
-    row('Venta de muebles', money(data.furnitureSale));
-    if (data.countertopSale > 0) row('Venta de cubierta', money(data.countertopSale));
-    row('Subtotal', money(data.subtotal));
-    row(`IVA (${(data.ivaRate * 100).toFixed(0)}%)`, money(data.ivaAmount));
-    doc.rect(bx - 8, y - 2, blockW + 8, 22).fill(BRAND.gold);
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff').text('TOTAL', bx, y + 4, { width: blockW - 90 });
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff').text(money(data.total), bx, y + 4, { width: blockW, align: 'right' });
-    y += 30;
+    // Al distribuidor no se le muestra el precio de lista: solo lo que paga a la fábrica
+    if (!data.distributorOnly) {
+      row('Venta de muebles', money(data.furnitureSale));
+      if (data.countertopSale > 0) row('Venta de cubierta', money(data.countertopSale));
+      row('Subtotal', money(data.subtotal));
+      row(`IVA (${(data.ivaRate * 100).toFixed(0)}%)`, money(data.ivaAmount));
+      doc.rect(bx - 8, y - 2, blockW + 8, 22).fill(BRAND.gold);
+      doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff').text('TOTAL', bx, y + 4, { width: blockW - 90 });
+      doc.font('Helvetica-Bold').fontSize(11).fillColor('#ffffff').text(money(data.total), bx, y + 4, { width: blockW, align: 'right' });
+      y += 30;
+    }
 
     if (data.applyDistributor) {
       y += 6;
@@ -242,7 +233,11 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
   doc.font('Helvetica').fontSize(7.5).fillColor(BRAND.gray);
   const notes = [
     data.notes || null,
-    showPrices ? `Precios calculados con factor ${data.factor.toFixed(2)} sobre costos de materiales y herrajes. Precios en pesos mexicanos (MXN).` : 'Presentación de muebles sin precios. Precios en pesos mexicanos (MXN).',
+    data.distributorOnly
+      ? 'Precio de distribuidor. Precios en pesos mexicanos (MXN).'
+      : showPrices
+        ? `Precios calculados con factor ${data.factor.toFixed(2)} sobre costos de materiales y herrajes. Precios en pesos mexicanos (MXN).`
+        : 'Presentación de muebles sin precios. Precios en pesos mexicanos (MXN).',
   ].filter(Boolean) as string[];
   notes.slice(0, 2).forEach((n, i) => {
     doc.text(n, left, 736 + i * 11, { width: pageWidth, lineBreak: false, height: 10, ellipsis: true });
@@ -639,36 +634,43 @@ export async function GET(req: NextRequest, { params }: Params) {
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
   const subtotal = q.furnitureSale + q.countertopSale;
+  // Pedido de distribuidor: el destinatario es el distribuidor y solo ve su precio
+  const isDistributor = q.source === 'DISTRIBUIDOR';
+  const discount = q.distributorSnapshot ?? settings.distributorDiscount;
+  const keep = 1 - (isDistributor ? discount : 0);
 
   buildPdf(doc, {
     company: settings,
     folio: q.folio,
     date: q.createdAt,
-    clientName: q.clientName,
-    clientPhone: q.clientPhone,
-    clientEmail: q.clientEmail,
+    clientName: isDistributor ? (q.client?.name ?? q.clientName) : q.clientName,
+    clientPhone: isDistributor ? (q.client?.phone ?? q.clientPhone) : q.clientPhone,
+    clientEmail: isDistributor ? (q.client?.email ?? q.clientEmail) : q.clientEmail,
     finish: q.finish,
     finishLabel: finishProfile?.name ?? q.finish,
-    title: q.title,
+    title: isDistributor
+      ? `Cliente final: ${q.clientName}${q.title ? ` · ${q.title}` : ''}`
+      : q.title,
     orderCode: q.orderCode,
     notes: q.notes,
     showPrices,
     items: q.items.map((i) => ({
       qty: i.qty, code: i.code, name: i.name,
-      width: i.width, height: i.height, depth: i.depth, unitPrice: i.unitPrice,
+      width: i.width, height: i.height, depth: i.depth, unitPrice: i.unitPrice * keep,
     })),
     factor: q.factorSnapshot,
-    ivaRate: q.furnitureSale + q.countertopSale > 0 ? q.ivaAmount / subtotal : 0.16,
-    discount: settings.distributorDiscount,
-    furnitureSale: q.furnitureSale,
+    ivaRate: subtotal > 0 ? q.ivaAmount / subtotal : 0.16,
+    discount,
+    furnitureSale: q.furnitureSale * keep,
     countertopName: q.countertopMaterial?.name ?? null,
     countertopMl: q.countertopMl,
-    countertopCost: q.countertopCost,
-    countertopSale: q.countertopSale,
-    subtotal,
-    ivaAmount: q.ivaAmount,
-    total: q.totalWithIva,
+    countertopCost: q.countertopSale * keep,
+    countertopSale: isDistributor ? q.distributorCountertop : q.countertopSale,
+    subtotal: subtotal * keep,
+    ivaAmount: isDistributor ? q.distributorIva : q.ivaAmount,
+    total: isDistributor ? q.distributorTotal : q.totalWithIva,
     applyDistributor: q.applyDistributor,
+    distributorOnly: isDistributor,
     distributorFurniture: q.distributorFurniture,
     distributorCountertop: q.distributorCountertop,
     distributorIva: q.distributorIva,

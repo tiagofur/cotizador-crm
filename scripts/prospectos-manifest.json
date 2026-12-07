@@ -1,0 +1,1197 @@
+{
+  "summary": {
+    "source": "Hoja1 A5:H89 de NAHU-prospectos.xlsx",
+    "generatedAt": "2026-10-19T22:03:38.573690+00:00",
+    "excelRows": 78,
+    "creates": 72,
+    "updates": 1,
+    "mergedGroups": 5,
+    "noPhone": 6,
+    "noAddress": 27,
+    "byKind": {
+      "CARPINTERO": 58,
+      "DISTRIBUIDOR": 9,
+      "OTRO": 5
+    },
+    "withWarnings": 2
+  },
+  "actions": [
+    {
+      "action": "create",
+      "rows": [
+        5,
+        86
+      ],
+      "name": "AC Carpinteria y Cocinas Puerto Vallarta",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 263 5796",
+      "phoneDigits": "523222635796",
+      "email": null,
+      "address": "Manuel Gómez Pedraza 367, Guadalupe Victoria, 48317 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "También registrado como: “AC Carpinteria y Cocinas”.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        6
+      ],
+      "name": "ANcarpintero",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 238 2061",
+      "phoneDigits": "523222382061",
+      "email": null,
+      "address": "C. 16 de Septiembre 497 B, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Servicio de carpintería y reparaciones.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        8
+      ],
+      "name": "Arte en Maderas PV",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 352 0386",
+      "phoneDigits": "523223520386",
+      "email": null,
+      "address": "Manuel Corona 434, Morelos y Pavón, 47370 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Carpintería artística y artesanal en maderas locales.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        9
+      ],
+      "name": "Artec Carpintería",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 622 136 3121",
+      "phoneDigits": "526221363121",
+      "email": null,
+      "address": "C. Ecuador 1779, Lázaro Cárdenas, 48330 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Diseño en madera, puertas, closets y cocinas.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        10
+      ],
+      "name": "Carpentry Vallarta",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 311 100 9455",
+      "phoneDigits": "523111009455",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        11
+      ],
+      "name": "CARPIMAX",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 227 5699",
+      "phoneDigits": "523222275699",
+      "email": null,
+      "address": "Miguel Barragán 322, Guadalupe Victoria, 48317 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Muebles para hogar y oficina, cocinas y closets.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        12
+      ],
+      "name": "Carpinteria (Bucerias)",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 105 0996",
+      "phoneDigits": "523221050996",
+      "email": null,
+      "address": null,
+      "city": "Bucerías",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        13
+      ],
+      "name": "Carpintería & Mantenimiento VázQuez",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 108 1724",
+      "phoneDigits": "523221081724",
+      "email": null,
+      "address": "Francisco I. Madero 77, Las Juntas, 48291 Puerto Vallarta, Jal., México",
+      "city": "Puerto Vallarta",
+      "notes": "Fuente: Google Maps.\nEspecialidad: Carpintería general, muebles y mantenimiento integral.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        14
+      ],
+      "name": "Carpintería Álvarez",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 132 6990",
+      "phoneDigits": "523221326990",
+      "email": null,
+      "address": "Clavel 1149, La Floresta, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://carpinteriaalvarez.com\nEspecialidad: Servicios tradicionales de madera.\nSeguimiento: fuimos al taller y no encontramos al dueño, contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        15
+      ],
+      "name": "Carpintería Amezcua",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 210 1831",
+      "phoneDigits": "523222101831",
+      "email": null,
+      "address": "Ruiseñor, A Ixtapa 332, Los Tamarindos, 48280 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Trabajos de carpintería general y mantenimiento.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        16,
+        77
+      ],
+      "name": "Carpintería Betza",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 143 5664",
+      "phoneDigits": "523221435664",
+      "email": null,
+      "address": "Polonia 918, Lomas del Medio, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Teléfono adicional: +52 322 288 8326 (verificar: coincide con el de “Loma Bonita Carpintería / Atrium Design”)\nEspecialidad: Carpintería tradicional y fabricación de puertas/muebles.\nSeguimiento: contacto whatsapp",
+      "warnings": [
+        "telefono alterno 523222888326 coincide con otro registro"
+      ]
+    },
+    {
+      "action": "create",
+      "rows": [
+        17
+      ],
+      "name": "Carpintería Cocinas y Muebles Home Decor",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 135 5062",
+      "phoneDigits": "523221355062",
+      "email": null,
+      "address": "6 de Enero, 12 de Octubre, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Cocinas integrales, decoración y carpintería en general.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        18
+      ],
+      "name": "Carpintería de José",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 33 1354 8798",
+      "phoneDigits": "523313548798",
+      "email": null,
+      "address": "C. Politécnico Nacional 375, Educación, 48338 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://carpinterias.org/carpinteria-de-jose-puerto-vallarta/\nEspecialidad: Trabajos generales de carpintería y mueblería residencial.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        19
+      ],
+      "name": "Carpinteria de Primera Molina",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 183 6716",
+      "phoneDigits": "523221836716",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        20
+      ],
+      "name": "Carpinteria Gonsol",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 107 6032",
+      "phoneDigits": "523221076032",
+      "email": null,
+      "address": "Revolución 553, Las Palmas de Arriba, 48260 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://carpinteriagonsol-pv.ueniweb.com/\nEspecialidad: Muebles, cocina, puertas, ventanas, accesorios de madera y reparaciones.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        21
+      ],
+      "name": "Carpinteria Jacome",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 189 6737",
+      "phoneDigits": "523221896737",
+      "email": null,
+      "address": "C. José María Morelos Sur 86, Costa Coral, 63735 Las Jarretaderas, Nay.",
+      "city": "Bahía de Banderas",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        22
+      ],
+      "name": "Carpintería Los Charly's",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 169 8793",
+      "phoneDigits": "523221698793",
+      "email": null,
+      "address": "Villa de Guadalupe, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Taller de carpintería local.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        23
+      ],
+      "name": "Carpintería MA",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 156 8092",
+      "phoneDigits": "523221568092",
+      "email": null,
+      "address": "Río Suchiate 695, López Mateos, 48340 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Servicios generales de carpintería y mantenimiento.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        24
+      ],
+      "name": "Carpinteria Moderna",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        25,
+        79
+      ],
+      "name": "Carpintería Nagar VM",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 371 4587",
+      "phoneDigits": "523223714587",
+      "email": null,
+      "address": "Matamoros 739, El Palmar de Ixtapa, 48280 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Carpintería en general, closets y puertas.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        26
+      ],
+      "name": "Carpinteria Patio Madera",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 33 3190 8247",
+      "phoneDigits": "523331908247",
+      "email": null,
+      "address": "Amado Nervo 18, Mezcalitos, 63735 Nuevo Nayarit, Nay.",
+      "city": "Bahía de Banderas",
+      "notes": "Posible duplicado: “Patio Madera” (Puerto Vallarta, patiomadera.com) — validar si es la misma empresa.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        27
+      ],
+      "name": "Carpinteria Perez",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 311 130 1678",
+      "phoneDigits": "523111301678",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Contacto: Ariel Perez",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        28
+      ],
+      "name": "Carpinteria SAGAR",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 156 0998",
+      "phoneDigits": "523221560998",
+      "email": null,
+      "address": "Francisco I. Madero 57, Lomas de Mezcales, 63735 Mezcales, Nay.",
+      "city": "Bahía de Banderas",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        29
+      ],
+      "name": "Carpinteria San Pancho",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 158 3068",
+      "phoneDigits": "523221583068",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        30
+      ],
+      "name": "Carpintería Soriano Residencial",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 344 9714",
+      "phoneDigits": "523223449714",
+      "email": null,
+      "address": "Calle Jalisco 709, La Floresta",
+      "city": "Puerto Vallarta",
+      "notes": "Teléfono adicional: +52 322 164 4900\nSitio web: https://carpinteriasoriano.wixsite.com/my-site\nOtra dirección: De Los Poetas 680, 48290 Puerto Vallarta, Jal.\nEspecialidad: Carpintería de alta gama, marmolería, remodelaciones y fontanería.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        31,
+        32
+      ],
+      "name": "Carpintería Studio & Diseño",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 244 8202",
+      "phoneDigits": "523222448202",
+      "email": "en1928882@gmail.com",
+      "address": "Sauz 775, Mezcales, Mexico",
+      "city": "Bahía de Banderas",
+      "notes": "Teléfono adicional: +52 322 507 4600 (WhatsApp)\nOtra dirección: Sauz 37, 63736 Mezcales, Nay.\nSeguimiento: contacto whatsapp\nTambién registrado como: “Carpinteria Studio y Diseño”.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        33
+      ],
+      "name": "Carpintería Wood Art",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 271 7580",
+      "phoneDigits": "523222717580",
+      "email": null,
+      "address": "Mezcales, Bahía de Banderas, Nayarit, Mexico, 63735",
+      "city": "Bahía de Banderas",
+      "notes": "Contacto: Jovani Perdomo\nTeléfono adicional: +52 322 159 2947 (WhatsApp)\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        34
+      ],
+      "name": "Carpinteros de la bahía",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 131 3629",
+      "phoneDigits": "523221313629",
+      "email": null,
+      "address": "Valle de Rosario #148, Valle Dorado, 63735 Puerto Vallarta, Nay.",
+      "city": "Bahía de Banderas",
+      "notes": "Contacto: José Lopez\nSeguimiento: Visita 2x no encontramos el dueño y contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        35
+      ],
+      "name": "Carponteria Bahia",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 728 4435",
+      "phoneDigits": "523227284435",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        36
+      ],
+      "name": "Casas de la Playa",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 102 7329",
+      "phoneDigits": "523221027329",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Sin WhatsApp disponible.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        37
+      ],
+      "name": "CELTA Diseño & Carpintería Vallarta",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 193 7639",
+      "phoneDigits": "523221937639",
+      "email": null,
+      "address": "Calle: Héroes de Nacozari No.112 Colonia: Dorada, 63732",
+      "city": "Bahía de Banderas",
+      "notes": "Contacto: Cruz Alberto Valadez\nSeguimiento: contacto whatsapp, se hizo una visita, se le envio el catalogo y le dara el 20% desc",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        38
+      ],
+      "name": "Centro Carpintero",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 121 6778",
+      "phoneDigits": "523221216778",
+      "email": null,
+      "address": "Puerto Vallarta, Jal., México",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://centrocarpinteropv.com/\nEspecialidad: Carpintería fina, cocinas integrales y proyectos residenciales.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        39
+      ],
+      "name": "Coco Mila",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Nombre por confirmar (en Excel: “Coco Mila ???”).",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        40
+      ],
+      "name": "Dima Carpintería",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 183 1026",
+      "phoneDigits": "523221831026",
+      "email": null,
+      "address": "Ave Lazaro cardenas #141 Haciendas de San Vicente 63735, San Vicente, Mexico, 63735",
+      "city": "Bahía de Banderas",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        41
+      ],
+      "name": "Elegant Home",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 244 7486",
+      "phoneDigits": "523222447486",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Contacto: Fernando Araiza\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        42
+      ],
+      "name": "Equipal Studio",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 326 7856",
+      "phoneDigits": "523223267856",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Anotación del listado: (menos).",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        43
+      ],
+      "name": "Gloss Interiorismo",
+      "kind": "OTRO",
+      "stage": "NUEVO",
+      "phone": "+52 33 2354 4406",
+      "phoneDigits": "523323544406",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Teléfono adicional: +52 311 163 8018 (verificar)",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        44
+      ],
+      "name": "Havana Carpinteria",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 121 8592",
+      "phoneDigits": "523221218592",
+      "email": null,
+      "address": "Mezquitan 187, Santa María, 48325 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Fabricación de muebles y decoración en madera.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        45
+      ],
+      "name": "J.J. Design",
+      "kind": "OTRO",
+      "stage": "NUEVO",
+      "phone": "+52 322 142 3401",
+      "phoneDigits": "523221423401",
+      "email": null,
+      "address": "Conchas Chinas 501, Colonia Villas del Puerto, 48315 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Diseño de interiores, muebles y madera fina.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        46
+      ],
+      "name": "La Carpintería",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": "Andador Loro 101-2 esquina Cardenal Col. Los tamarindos Ixtapa, Puerto Vallarta, Mexico, 48280",
+      "city": "Puerto Vallarta",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        47
+      ],
+      "name": "Loma Bonita Carpintería / Atrium Design",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 288 8326",
+      "phoneDigits": "523222888326",
+      "email": null,
+      "address": "Ascencio Villaseñor 410, Loma Bonita, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Diseño de mobiliario y trabajos en madera.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        48
+      ],
+      "name": "Maderistica Carpinteria y Deseño",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        49
+      ],
+      "name": "MC Muebles y Carpintería Fina",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 155 5654",
+      "phoneDigits": "523221555654",
+      "email": null,
+      "address": "8 de Mayo 1068-B, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Muebles finos de madera y diseños personalizados.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        50
+      ],
+      "name": "Michel Carpenters",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 104 9926",
+      "phoneDigits": "523221049926",
+      "email": null,
+      "address": "C. Roma 220, Díaz Ordaz, 48310 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Carpintería residencial y diseño a medida.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        51
+      ],
+      "name": "Mr Karpenter",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 124 8212",
+      "phoneDigits": "523221248212",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Contacto: Carla\nSeguimiento: intento de contacto fallido whatsapp no contesto 2x",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        52
+      ],
+      "name": "Muebleria La Paloma",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 136 7682",
+      "phoneDigits": "523221367682",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Teléfono adicional: +52 322 191 1220 (celular)\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        53,
+        71
+      ],
+      "name": "Muebleria Rangel",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 109 6449",
+      "phoneDigits": "523221096449",
+      "email": null,
+      "address": "Veracruz 422B, La Floresta, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Teléfono adicional: +52 322 274 0606 (WhatsApp)\nSeguimiento: contacto whatsapp\nTambién registrado como: “Mueblerías Rangel”.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        54
+      ],
+      "name": "Muebles AV",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 392 158 9946",
+      "phoneDigits": "523921589946",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Anotación del listado: (interesante).\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        55
+      ],
+      "name": "Muebles Daresa",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 362 1034",
+      "phoneDigits": "523223621034",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Anotación del listado: (furniture store).\nSeguimiento: contacto whatsapp, visita al personal, tiene interesa si le sale demanda",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        56
+      ],
+      "name": "Muebles Moctezuma",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 216 4450",
+      "phoneDigits": "523222164450",
+      "email": null,
+      "address": "Calle TULIPÁN 543, Puerto Vallarta, Mexico, 48280",
+      "city": "Puerto Vallarta",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        57
+      ],
+      "name": "Muebles Rico",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 137 4315",
+      "phoneDigits": "523221374315",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Anotación del listado: (menos).",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        58
+      ],
+      "name": "Pacific WoodWorks",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 215 3521",
+      "phoneDigits": "523222153521",
+      "email": "contacto.pacificwoodworks@gmail.com",
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        59
+      ],
+      "name": "Patio Madera",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": "Puerto Vallarta, Jal., México",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://patiomadera.com/\nEspecialidad: Maderas finas (Parota, Encino, Cedro), restauración y muebles a medida.\nPosible duplicado: “Carpinteria Patio Madera” (Nuevo Nayarit, +52 33 3190 8247) — validar si es la misma empresa.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        60
+      ],
+      "name": "Plastic Woods",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 372 1110",
+      "phoneDigits": "523223721110",
+      "email": null,
+      "address": "Blvrd Riviera Nayarit 1480-interior 7, 63735 Las Jarretaderas, Nay.",
+      "city": "Bahía de Banderas",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        61
+      ],
+      "name": "Proyecto 76",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 360 1933",
+      "phoneDigits": "523223601933",
+      "email": null,
+      "address": "República del Ecuador, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Proyectos de madera, carpintería arquitectónica.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        62
+      ],
+      "name": "Rincón Madera",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 274 1611",
+      "phoneDigits": "523222741611",
+      "email": null,
+      "address": "Jacinto 806, Bosques del Progreso, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Muebles a medida y trabajos especiales.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        63
+      ],
+      "name": "Luis Gimenez",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 160 0192",
+      "phoneDigits": "523221600192",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "En Excel figura como “Sin empresa registrada”.",
+      "warnings": [
+        "nombre tomado del contacto (empresa sin registrar)"
+      ]
+    },
+    {
+      "action": "create",
+      "rows": [
+        64
+      ],
+      "name": "Sofateca Puerto Vallarta",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 303 7802",
+      "phoneDigits": "523223037802",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        65
+      ],
+      "name": "Taller de Carpintería Aguilar",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 240 8863",
+      "phoneDigits": "523222408863",
+      "email": null,
+      "address": "Italia 1348, El Mangal, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Especialidad: Taller especializado en estructuras y acabados en madera.",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        66
+      ],
+      "name": "VH Carpinteria",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 148 7820",
+      "phoneDigits": "523221487820",
+      "email": null,
+      "address": "Puerto Vallarta, Jal., México",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://vhcarpinteria.com.mx/\nEspecialidad: Diseño y fabricación de muebles a medida, cocinas y acabados.\nSeguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        67
+      ],
+      "name": "Cajeva Muebles Sucursal Puerto Vallarta",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 191 0281",
+      "phoneDigits": "523221910281",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Sitio web: https://cajeva.com\nSeguimiento: Nivel muy alto para lo que buscamos",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        69
+      ],
+      "name": "Dekora Mueblerías",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 100 7941",
+      "phoneDigits": "523221007941",
+      "email": null,
+      "address": "J. José González Gallo 75 Frente al hospital CMQ Premier de, Av. Francisco Villa, 48318 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Sitio web: https://www.dekoramuebleria.com/\nSeguimiento: contacto whatsapp y bueno para visita",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        70
+      ],
+      "name": "Studio A Mueblerías",
+      "kind": "DISTRIBUIDOR",
+      "stage": "NUEVO",
+      "phone": "+52 322 688 8818",
+      "phoneDigits": "523226888818",
+      "email": null,
+      "address": "Río Huang 282-local 01, Fluvial Vallarta, 48312 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        72
+      ],
+      "name": "Ambienta Interiorismo",
+      "kind": "OTRO",
+      "stage": "NUEVO",
+      "phone": "+52 322 127 4650",
+      "phoneDigits": "523221274650",
+      "email": null,
+      "address": "63735, Valle Dorado, 63735 Nay.",
+      "city": "Bahía de Banderas",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        73
+      ],
+      "name": "BEULA Decor-art & Design",
+      "kind": "OTRO",
+      "stage": "NUEVO",
+      "phone": "+52 55 3054 4795",
+      "phoneDigits": "525530544795",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        74
+      ],
+      "name": "MARÁICA INTERIORISMO",
+      "kind": "OTRO",
+      "stage": "NUEVO",
+      "phone": "+52 322 191 9215",
+      "phoneDigits": "523221919215",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        75
+      ],
+      "name": "Carpinteria S & C",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 350 5884",
+      "phoneDigits": "523223505884",
+      "email": null,
+      "address": "Suiza 485BIS, Lomas del Coapinole, 48290 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        76
+      ],
+      "name": "mantenimientos maderables",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 146 8658",
+      "phoneDigits": "523221468658",
+      "email": null,
+      "address": "Cuixmala 5c, 48284 Ecoterra Paraíso, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        78
+      ],
+      "name": "COCINAS Y MODULARES DOGAR",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 33 2590 0302",
+      "phoneDigits": "523325900302",
+      "email": null,
+      "address": "CALLE FEDERACION N°356, 48280 Puerto Vallarta, Jal.",
+      "city": "Puerto Vallarta",
+      "notes": "Seguimiento: contacto whatsapp",
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        85
+      ],
+      "name": "Victor's Carpintería",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 311 120 1965",
+      "phoneDigits": "523111201965",
+      "email": "maderafina70@gmail.com",
+      "address": null,
+      "city": null,
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        87
+      ],
+      "name": "Carpinteria Mara's",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": "+52 322 116 9246",
+      "phoneDigits": "523221169246",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "create",
+      "rows": [
+        89
+      ],
+      "name": "composio",
+      "kind": "CARPINTERO",
+      "stage": "NUEVO",
+      "phone": null,
+      "phoneDigits": "",
+      "email": null,
+      "address": null,
+      "city": null,
+      "notes": null,
+      "warnings": []
+    },
+    {
+      "action": "update",
+      "rows": [
+        7
+      ],
+      "match": {
+        "phoneDigits": "523223182534",
+        "nameNorm": "arte en ebano"
+      },
+      "excelName": "Arte en Ebano",
+      "notesAppend": [
+        "Sitio web: http://arteyebano.com/",
+        "Seguimiento: Tiene interes y quiere visitar la fabrica para mas informaciones"
+      ],
+      "warnings": []
+    }
+  ]
+}

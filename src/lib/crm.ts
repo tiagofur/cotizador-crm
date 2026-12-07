@@ -1,4 +1,4 @@
-/* Utilidades de CRM compartidas en cliente (seguimientos y orden) */
+/* Utilidades de CRM compartidas en cliente (seguimientos, orden y WhatsApp) */
 import type { ClientDTO } from './types';
 import { ACTIVE_STAGES } from './types';
 
@@ -24,15 +24,40 @@ export function followUpStatus(c: ClientDTO, now: Date = new Date()): FollowUpSt
   return 'upcoming';
 }
 
-/** Clientes con seguimiento atrasado (la fecha ya pasó) */
+/** Teléfono a formato internacional para wa.me (México por defecto).
+ *  Devuelve null si el número no alcanza para ser válido. Acepta teléfonos capturados con +52
+ *  o sin lada: nunca duplica la lada. */
+export function waPhone(raw: string | null | undefined): string | null {
+  const digits = (raw ?? '').replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  if (digits.startsWith('52')) return digits;
+  return `52${digits}`;
+}
+
+/** Clientes con seguimiento atrasado (la fecha ya pasó). Los distribuidores viven en su propia
+ *  pestaña y los clientes perdidos ya no se siguen: ninguno de los dos debe sumar a las alertas del CRM. */
 export function overdueFollowUps(clients: ClientDTO[], now: Date = new Date()): ClientDTO[] {
-  return clients.filter((c) => followUpStatus(c, now) === 'overdue');
+  return clients.filter((c) => c.kind !== 'DISTRIBUIDOR' && c.stage !== 'PERDIDO' && followUpStatus(c, now) === 'overdue');
 }
 
 /** Días desde el último contacto (o desde el alta si nunca se contactó) */
 export function daysSinceContact(c: ClientDTO, now: Date = new Date()): number {
   const last = c.lastContactAt ? new Date(c.lastContactAt).getTime() : new Date(c.createdAt).getTime();
   return Math.floor((now.getTime() - last) / (24 * 3600 * 1000));
+}
+
+export type ContactTone = 'ok' | 'warn' | 'late';
+
+/** Semáforo del último contacto: verde hasta 7 días, ámbar hasta el umbral de «sin contacto»
+ *  de Configuración y rojo después (o si nunca se ha contactado). Lo usan la lista, el embudo
+ *  y la mesa de seguimientos, así un cliente no cambia de color de una pantalla a otra. */
+export function contactTone(c: ClientDTO, thresholdDays: number): ContactTone {
+  if (c.stage === 'PERDIDO') return 'ok';
+  if (!c.lastContactAt) return 'late';
+  const d = daysSinceContact(c);
+  if (d > thresholdDays) return 'late';
+  if (d > 7) return 'warn';
+  return 'ok';
 }
 
 /**
@@ -48,7 +73,7 @@ export function stalledClients(
   now: Date = new Date()
 ): ClientDTO[] {
   return clients
-    .filter((c) => ACTIVE_STAGES.includes(c.stage) && daysSinceContact(c, now) > thresholdDays)
+    .filter((c) => c.kind !== 'DISTRIBUIDOR' && ACTIVE_STAGES.includes(c.stage) && daysSinceContact(c, now) > thresholdDays)
     .sort((a, b) => daysSinceContact(b, now) - daysSinceContact(a, now));
 }
 

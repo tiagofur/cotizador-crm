@@ -1,27 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
-import { clientInclude, serializeClient, parseInteractionType } from '@/lib/server/crm';
+import { parseInteractionType, serializeClientById, syncLastContact } from '@/lib/server/crm';
 
 type Params = { params: Promise<{ id: string }> };
 
-/** Recalcula el último contacto del cliente según su historial real */
-async function syncLastContact(clientId: string) {
-  const last = await db.interaction.findFirst({
-    where: { clientId },
-    orderBy: { occurredAt: 'desc' },
-    select: { occurredAt: true },
-  });
-  await db.client.update({
-    where: { id: clientId },
-    data: { lastContactAt: last ? last.occurredAt : null },
-  });
-}
-
-async function updatedClient(clientId: string) {
-  const client = await db.client.findUnique({ where: { id: clientId }, include: clientInclude });
-  return client ? serializeClient(client) : null;
-}
+const updatedClient = serializeClientById;
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
@@ -66,7 +50,8 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     if (!existing) return NextResponse.json({ error: 'Interacción no encontrada' }, { status: 404 });
     await db.interaction.delete({ where: { id } });
     await syncLastContact(existing.clientId);
-    return NextResponse.json({ ok: true });
+    // Devuelve el cliente: su último contacto acaba de cambiar y las pantallas lo refrescan
+    return NextResponse.json({ ok: true, client: await updatedClient(existing.clientId) });
   } catch {
     return NextResponse.json({ error: 'Error al eliminar la interacción' }, { status: 400 });
   }

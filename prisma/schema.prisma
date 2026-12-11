@@ -304,6 +304,7 @@ model Quotation {
   statusLogs            QuotationStatusLog[]
   payments              Payment[]
   dues              PaymentDue[]
+  deliveries              Delivery[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -483,4 +484,52 @@ model PaymentDue {
   createdAt     DateTime  @default(now())
 
   @@index([quotationId, dueDate])
+}
+
+/// Entrega (o ajuste de una entrega) de un pedido. ENTREGA suma lo entregado; AJUSTE corrige una
+/// entrega ya hecha: apunta a ella, la resta completa y exige motivo. Nada confirmado se borra ni se edita.
+/// El estado de entrega no se guarda: se deriva de las cantidades reales (ver docs/ENTREGAS.md).
+model Delivery {
+  id             String         @id @default(cuid())
+  quotationId    String
+  quotation      Quotation      @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  /// ENTREGA | AJUSTE
+  kind           String         @default("ENTREGA")
+  /// Solo AJUSTE: la entrega que corrige (una entrega se ajusta una sola vez)
+  adjustsId      String?        @unique
+  adjusts        Delivery?      @relation("DeliveryAdjustment", fields: [adjustsId], references: [id], onDelete: Restrict)
+  adjustment     Delivery?      @relation("DeliveryAdjustment")
+  /// Día de la entrega, a mediodía UTC
+  deliveredAt    DateTime
+  /// Revisión del pedido vigente al registrar
+  orderRev       Int            @default(1)
+  receiverName   String?
+  /// TALLER (recogida) | DOMICILIO
+  mode           String         @default("TALLER")
+  address        String?
+  /// La entrega incluyó instalación (solo pedidos de muebles)
+  installation   Boolean        @default(false)
+  notes          String?
+  /// Solo AJUSTE: motivo obligatorio
+  reason         String?
+  idempotencyKey String?        @unique
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime       @default(now())
+  lines          DeliveryLine[]
+
+  @@index([quotationId, deliveredAt])
+}
+
+/// Línea de una entrega: cantidad de una línea del pedido, identificada por una clave estable
+/// (no por el id de la partida, que cambia al revisar el pedido) y con su rótulo al momento de entregar.
+model DeliveryLine {
+  id         String   @id @default(cuid())
+  deliveryId String
+  delivery   Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  lineKey    String
+  label      String
+  qty        Int
+
+  @@index([deliveryId])
 }

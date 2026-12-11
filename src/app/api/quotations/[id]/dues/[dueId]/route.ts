@@ -7,6 +7,7 @@ import { round2 } from '@/lib/num';
 import { money } from '@/lib/format';
 import { dueInputProblem } from '@/lib/payments';
 import { dueScheduleFor } from '@/lib/server/payments';
+import { retryTransient, serialized } from '@/lib/server/serialize';
 import { parseDeliveryDate } from '@/lib/server/queries';
 
 type Params = { params: Promise<{ id: string; dueId: string }> };
@@ -26,7 +27,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const dueDate = typeof body.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ? parseDeliveryDate(body.dueDate) : null;
   if (!dueDate) return NextResponse.json({ error: 'La fecha de vencimiento no es válida (aaaa-mm-dd)' }, { status: 400 });
 
-  const result = await db.$transaction(async (tx) => {
+  const result = await serialized(`dues:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
     const current = await tx.paymentDue.findFirst({ where: { id: dueId, quotationId: id }, select: { id: true } });
     if (!current) return { error: 'Vencimiento no encontrado', status: 404 } as const;
     const q = await tx.quotation.findUnique({ where: { id }, select: { totalWithIva: true, status: true } });
@@ -45,7 +46,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       data: { dueDate, amount: body.amount as number, note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null },
     });
     return { ok: true } as const;
-  });
+  })));
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ dues: await dueScheduleFor(id) });
 }

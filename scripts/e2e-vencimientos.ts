@@ -6,6 +6,7 @@ import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
 import { createSessionToken, hashPassword } from '@/lib/server/auth';
 import { dueSchedule, todayDay } from '@/lib/payments';
+import { isTransientDbError, retryTransient, serialized } from '@/lib/server/serialize';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { PATCH } from '@/app/api/quotations/[id]/route';
 import { POST as orderRoute } from '@/app/api/quotations/[id]/order/route';
@@ -97,6 +98,21 @@ async function main() {
     check(over[0].status === 'CUBIERTO' && over[0].covered === 100, 'un sobrepago no cubre de más');
     check(dueSchedule([{ id: 'x', dueDate: '2026-01-01', amount: 100 }], -30, '2026-02-20')[0].covered === 0, 'un cobrado negativo no cubre nada');
 
+    /* ---------- 0b. Escrituras en fila y reintento de choques pasajeros ---------- */
+    const order: number[] = [];
+    await Promise.all([30, 5, 15].map((ms, i) => serialized('k', async () => { await new Promise((r) => setTimeout(r, ms)); order.push(i); })));
+    check(order.join('') === '012', 'las escrituras con la misma clave se ejecutan en fila, en el orden en que llegan', order.join(''));
+    const par: string[] = [];
+    await Promise.all(['a', 'b'].map((k) => serialized(k, async () => { par.push(`${k}-in`); await new Promise((r) => setTimeout(r, 10)); par.push(`${k}-out`); })));
+    check(par[0] === 'a-in' && par[1] === 'b-in', 'claves distintas no se esperan entre sí');
+    let tries = 0;
+    const retried = await retryTransient(async () => { if (++tries < 3) throw Object.assign(new Error('x'), { code: 'P2034' }); return 'ok'; });
+    check(retried === 'ok' && tries === 3, 'un choque pasajero (P2034) se reintenta hasta que pasa');
+    let nonTransientTries = 0;
+    await retryTransient(async () => { nonTransientTries++; throw new Error('Unique constraint'); }).catch(() => undefined);
+    check(nonTransientTries === 1, 'un error que no es pasajero no se reintenta');
+    check(isTransientDbError(new Error('database is locked')) && !isTransientDbError(new Error('otra cosa')), 'reconoce la base ocupada y nada más');
+
     /* ---------- 1. Solo un pedido; permisos y validaciones ---------- */
     const draft = await newQuotation();
     check((await addDue(draft, { dueDate: addDays(today, 5), amount: 100 })).status === 400, 'una cotización que no es pedido no admite vencimientos (400)');
@@ -156,6 +172,13 @@ async function main() {
     /* ---------- 5. La suma programada no puede pasar del total ---------- */
     check((await addDue(id, { dueDate: addDays(today, 40), amount: 1 })).status === 400, 'no se puede programar más que el total del pedido (400)');
     check((await db.paymentDue.count({ where: { quotationId: id } })) === 3, 'el intento rechazado no deja vencimiento');
+
+    /* ---------- 5b. Altas simultáneas no rebasan el total ---------- */
+    const racing = await newOrder();
+    const slice = Math.floor((racing.total * 100) / 2) / 100; // media cuenta sin pasarse por un centavo
+    const raceDues = await Promise.all([1, 2, 3].map(() => addDue(racing.id, { dueDate: addDays(today, 20), amount: slice })));
+    check(raceDues.filter((r) => r.status === 201).length === 2 && raceDues.filter((r) => r.status === 400).length === 1, 'tres altas simultáneas de media cuenta: caben dos, la tercera rebasa el total', raceDues.map((r) => r.status).join(','));
+    check(round((await duesOf(racing.id)).reduce((s, d) => s + d.amount, 0)) <= round(racing.total), 'tras la carrera la suma programada no pasa del total');
 
     /* ---------- 6. Editar y quitar ---------- */
     const dueId = list[2].id;

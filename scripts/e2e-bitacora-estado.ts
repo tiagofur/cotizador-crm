@@ -70,9 +70,21 @@ async function main() {
 
     await patch({ status: 'TERMINADO' });
     await patch({ status: 'ENTREGADA' });
-    await patch({ status: 'PRODUCCION' });
+    const noReason = await patch({ status: 'PRODUCCION' });
+    check(noReason.status === 400, 'devolver una entrega a producción sin motivo se rechaza (400)');
+    const blankReason = await patch({ status: 'PRODUCCION', reason: '   ' });
+    check(blankReason.status === 400, 'un motivo solo con espacios cuenta como vacío (400)');
+    check((await logs()).length === 4, 'los intentos sin motivo no dejan registro');
+
+    const withReason = await patch({ status: 'PRODUCCION', reason: 'Falta una puerta, se reabre el taller' });
+    check(withReason.status === 200, 'devolver a producción con motivo responde 200');
     l = await logs();
-    check(l.length === 5 && l[4].fromStatus === 'ENTREGADA' && l[4].toStatus === 'PRODUCCION', 'los movimientos hacia atrás también quedan registrados (ver H10)', `${l.length} registros`);
+    check(l.length === 5 && l[4].fromStatus === 'ENTREGADA' && l[4].toStatus === 'PRODUCCION' && l[4].reason === 'Falta una puerta, se reabre el taller', 'el registro guarda el motivo');
+
+    await patch({ status: 'CANCELADA', reason: undefined });
+    const reopen = await patch({ status: 'ENVIADA' });
+    check(reopen.status === 400, 'un documento cancelado no se reabre (400)');
+    check((await logs()).length === 6, 'cancelar sí queda registrado; reabrir no');
   } finally {
     if (quotationId) await db.quotation.deleteMany({ where: { id: quotationId } });
     await db.user.delete({ where: { id: user.id } });

@@ -313,6 +313,8 @@ model QuotationStatusLog {
   quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   fromStatus  String?
   toStatus    String
+  /// Motivo del cambio (obligatorio al devolver una entrega a producción)
+  reason    String?
   /// Nombre de quien hizo el cambio (copia, por si la cuenta se borra después)
   byName      String?
   userId      String?

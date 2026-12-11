@@ -7,13 +7,15 @@ export function statusLogCreate(
   quotationId: string,
   fromStatus: string | null,
   toStatus: string,
-  user: Pick<SessionUserDTO, 'id' | 'name'> | null
+  user: Pick<SessionUserDTO, 'id' | 'name'> | null,
+  reason: string | null = null
 ) {
   return db.quotationStatusLog.create({
     data: {
       quotationId,
       fromStatus,
       toStatus,
+      reason,
       byName: user?.name ?? null,
       userId: user?.id ?? null,
     },

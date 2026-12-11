@@ -32,6 +32,19 @@ interface Movement {
   clientName: string;
 }
 type ReportResponse = PaymentReport & { movements: Movement[] };
+interface OverdueOrder {
+  quotationId: string;
+  folio: string;
+  orderCode: string | null;
+  clientName: string;
+  overdueAmount: number;
+  oldestDueDate: string | null;
+  daysLate: number;
+}
+interface OverdueResponse {
+  totalOverdue: number;
+  orders: OverdueOrder[];
+}
 
 const ALL = '__all__';
 const dayInput = (d: Date) =>
@@ -88,6 +101,19 @@ export default function PaymentsTab(_props: TabProps) {
     };
   }, [currentKey]);
 
+  // Vencidos: no dependen de los filtros del reporte; se piden al abrir la pestaña
+  const [overdue, setOverdue] = useState<OverdueResponse | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/payments/overdue', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => !cancelled && setOverdue(body))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loading = !result || result.key !== currentKey;
   const data = result?.key === currentKey ? result.data : (result?.data ?? null);
   const error = result?.key === currentKey ? result.error : null;
@@ -138,6 +164,43 @@ export default function PaymentsTab(_props: TabProps) {
           {loading && <Loader2 className="h-4 w-4 animate-spin text-stone-400" aria-label="Cargando" />}
         </CardContent>
       </Card>
+
+      {overdue && overdue.orders.length > 0 && (
+        <Card className="border-rose-200">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm text-rose-800">
+              Pagos vencidos · {money(overdue.totalOverdue)} en {overdue.orders.length} {overdue.orders.length === 1 ? 'pedido' : 'pedidos'}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Vencimientos acordados cuya fecha ya pasó sin cubrirse. Lo cobrado se aplica primero al vencimiento más antiguo.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <Table className="min-w-[560px]" aria-label="Pedidos con pagos vencidos">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Pedido</TableHead>
+                  <TableHead>Cliente</TableHead>
+                  <TableHead>Vence desde</TableHead>
+                  <TableHead className="text-right">Atraso</TableHead>
+                  <TableHead className="text-right">Vencido</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overdue.orders.map((o) => (
+                  <TableRow key={o.quotationId}>
+                    <TableCell className="whitespace-nowrap">{o.orderCode ?? o.folio}</TableCell>
+                    <TableCell className="max-w-[180px] truncate" title={o.clientName}>{o.clientName}</TableCell>
+                    <TableCell className="whitespace-nowrap">{o.oldestDueDate ? formatDate(o.oldestDueDate) : ''}</TableCell>
+                    <TableCell className="text-right tabular-nums">{o.daysLate} {o.daysLate === 1 ? 'día' : 'días'}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums text-rose-700">{money(o.overdueAmount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       {error && <p className="text-sm text-rose-600">{error}</p>}
 

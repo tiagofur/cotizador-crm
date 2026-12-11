@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import DuesSection from '@/components/quotes/dues-section';
 
 interface PaymentRow {
   id: string;
@@ -263,6 +264,13 @@ export default function PaymentsPanel({
           </div>
         </form>
       )}
+
+      <DuesSection
+        quotationId={quotationId}
+        total={total}
+        cancelled={cancelled}
+        refreshKey={`${summary?.collected ?? ''}|${payments.length}`}
+      />
 
       <Dialog open={!!reverseTarget} onOpenChange={(o) => !o && (setReverseTarget(null), setReason(''))}>
         <DialogContent className="sm:max-w-md">

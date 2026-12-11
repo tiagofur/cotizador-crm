@@ -15,6 +15,7 @@ import MaquilaTab from '@/components/tabs/MaquilaTab';
 import OptimizationTab from '@/components/tabs/OptimizationTab';
 import QuotesTab from '@/components/tabs/QuotesTab';
 import PaymentsTab from '@/components/tabs/PaymentsTab';
+import AftersalesTab from '@/components/tabs/AftersalesTab';
 import ClientsTab from '@/components/tabs/ClientsTab';
 import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
@@ -29,6 +30,7 @@ import {
   Layers,
   FileText,
   Banknote,
+  LifeBuoy,
   Users,
   Store,
   Settings2,
@@ -40,7 +42,7 @@ import { cn } from '@/lib/utils';
 import { overdueFollowUps, stalledClients } from '@/lib/crm';
 import { stalledThreshold } from '@/lib/store';
 
-export type TabId = 'inicio' | 'muebles' | 'catalogo' | 'cotizador' | 'maquila' | 'optimizacion' | 'cotizaciones' | 'cobros' | 'clientes' | 'distribuidores' | 'config';
+export type TabId = 'inicio' | 'muebles' | 'catalogo' | 'cotizador' | 'maquila' | 'optimizacion' | 'cotizaciones' | 'cobros' | 'posventa' | 'clientes' | 'distribuidores' | 'config';
 
 export interface TabProps {
   onNavigate?: (tab: TabId, subTab?: string) => void;
@@ -61,6 +63,7 @@ const TABS: { id: TabId; label: string; icon: React.ElementType; roles: UserRole
   { id: 'optimizacion', label: 'Optimización', icon: Layers, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cobros', label: 'Cobros', icon: Banknote, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'posventa', label: 'Posventa', icon: LifeBuoy, roles: ['ADMIN', 'TIENDA'] },
   { id: 'clientes', label: 'Clientes (CRM)', icon: Users, roles: ['ADMIN', 'TIENDA'] },
   { id: 'distribuidores', label: 'Distribuidores', icon: Store, roles: ['ADMIN', 'TIENDA'] },
   { id: 'muebles', label: 'Muebles', icon: Armchair, roles: ['ADMIN'] },
@@ -200,6 +203,8 @@ export default function Home() {
         return <QuotesTab {...props} />;
       case 'cobros':
         return <PaymentsTab {...props} />;
+      case 'posventa':
+        return <AftersalesTab {...props} />;
       case 'clientes':
         return <ClientsTab {...props} />;
       case 'distribuidores':

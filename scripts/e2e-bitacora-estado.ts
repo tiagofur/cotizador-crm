@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { createSessionToken, hashPassword } from '@/lib/server/auth';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { PATCH, GET } from '@/app/api/quotations/[id]/route';
+const patchQuotation = PATCH;
 import { POST as orderRoute } from '@/app/api/quotations/[id]/order/route';
 
 if (/db\/custom\.db/.test(process.env.DATABASE_URL ?? '')) {
@@ -36,7 +37,29 @@ async function main() {
   const furniture = await db.furniture.findFirst({ where: { pieces: { some: {} } } });
   if (!furniture) throw new Error('Se necesita al menos un mueble en la copia');
   let quotationId: string | null = null;
+  const crmClient = await db.client.create({ data: { name: `ZZ-E2E CRM ${stamp}`, stage: 'NUEVO' } });
   try {
+    // Historial del CRM: un borrador se guarda, no se envía, y no mueve la etapa del cliente
+    const draftRes = await createQuotation(req('POST', '/api/quotations', cookie, {
+      clientId: crmClient.id, clientName: crmClient.name, finish: 'BLANCO', applyDistributor: false,
+      items: [{ furnitureId: furniture.id, qty: 1 }],
+    }));
+    check(draftRes.status === 201, 'crear un borrador para un cliente del CRM responde 201');
+    const draftQuote = await draftRes.json();
+    const draftInter = await db.interaction.findFirst({ where: { clientId: crmClient.id } });
+    check(!!draftInter && draftInter.subject === `Borrador ${draftQuote.folio}` && draftInter.content.includes('aún no se envía'), 'el historial dice borrador, no "Se envió"', draftInter?.subject ?? '');
+    const afterDraft = await db.client.findUniqueOrThrow({ where: { id: crmClient.id } });
+    check(afterDraft.stage === 'NUEVO', 'un borrador no mueve al cliente a COTIZADO', afterDraft.stage);
+    // Solo el cambio a Enviada registra el envío en el CRM y mueve al cliente a COTIZADO
+    const sentRes = await patchQuotation(req('PATCH', `/api/quotations/${draftQuote.id}`, cookie, { status: 'ENVIADA' }), P(draftQuote.id));
+    check(sentRes.status === 200, 'enviar el borrador (→ Enviada) responde 200', String(sentRes.status));
+    const sentInter = await db.interaction.findFirst({ where: { clientId: crmClient.id, subject: `Cotización ${draftQuote.folio}` } });
+    check(sentInter?.content.startsWith('Se envió la cotización') === true, 'al enviar sí queda "Se envió" en el historial del CRM');
+    const afterSent = await db.client.findUniqueOrThrow({ where: { id: crmClient.id } });
+    check(afterSent.stage === 'COTIZADO', 'al enviar, el cliente pasa a COTIZADO', afterSent.stage);
+    await db.quotation.delete({ where: { id: draftQuote.id } });
+    await db.interaction.deleteMany({ where: { clientId: crmClient.id } });
+
     const created = await (await createQuotation(req('POST', '/api/quotations', cookie, {
       clientName: 'ZZ-E2E Bitácora', finish: 'BLANCO', applyDistributor: false,
       items: [{ furnitureId: furniture.id, qty: 1 }],
@@ -87,6 +110,8 @@ async function main() {
     check((await logs()).length === 6, 'cancelar sí queda registrado; reabrir no');
   } finally {
     if (quotationId) await db.quotation.deleteMany({ where: { id: quotationId } });
+    await db.interaction.deleteMany({ where: { clientId: crmClient.id } });
+    await db.client.delete({ where: { id: crmClient.id } });
     await db.user.delete({ where: { id: user.id } });
     console.log('\nlimpieza: datos ZZ-E2E eliminados');
   }

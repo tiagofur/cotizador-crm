@@ -3,7 +3,7 @@ import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import type { QuotationStatus } from '@/lib/types';
 import { reasonProblem, statusChangeProblem } from '@/lib/quotation-status';
-import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, type QuotationCreateInput } from '@/lib/server/queries';
+import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, logQuotationInteraction, type QuotationCreateInput } from '@/lib/server/queries';
 import { existingRefs, quotationInputProblem } from '@/lib/server/quotation-input';
 import { syncLastContact } from '@/lib/server/crm';
 import { statusLogCreate } from '@/lib/server/status-log';
@@ -84,6 +84,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       db.quotation.update({ where: { id }, data, include: quotationInclude }),
       ...(statusChanged ? [statusLogCreate(id, fromStatus, String(data.status), user, statusReason)] : []),
     ]);
+    // Enviar la cotización al cliente queda en el historial del CRM y lo mueve a COTIZADO
+    if (statusChanged && data.status === 'ENVIADA') {
+      await logQuotationInteraction(quotation, quotation.items.length);
+    }
     return NextResponse.json(quotation);
   } catch {
     return NextResponse.json({ error: 'Error al actualizar cotización' }, { status: 400 });
@@ -135,6 +139,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
             subject: {
               in: [
                 `Cotización ${existing.folio}`,
+                `Borrador ${existing.folio}`,
                 `Solicitud ${existing.folio} (portal)`,
                 ...(existing.orderCode
                   ? [`Pedido ${existing.orderCode}`, `Pedido aprobado: ${existing.orderCode}`]

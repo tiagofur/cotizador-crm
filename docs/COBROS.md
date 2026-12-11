@@ -42,13 +42,23 @@ Roles ADMIN y TIENDA.
 |---|---|---|
 | GET | `/api/quotations/[id]/payments` | Movimientos (más recientes primero, con la marca `reversed`) y saldo |
 | POST | `/api/quotations/[id]/payments` | Registra un cobro: `{ amount, method, paidAt?, reference?, note?, idempotencyKey? }` |
-| POST | `/api/quotations/[id]/payments/[paymentId]/reverse` | Revierte un cobro: `{ reason }` |
+| POST | `/api/quotations/[id]/payments/[paymentId]/reverse` | Revierte un cobro: `{ reason, paidAt? }` (la fecha de la reversa; por omisión, ahora) |
+| GET | `/api/payments/report` | Reporte por periodo y cliente: `?from=aaaa-mm-dd&to=aaaa-mm-dd&clientId=…`; con `&format=xlsx` descarga el Excel |
+
+## Reporte de cobros (pestaña «Cobros»)
+- **Fecha real:** cada movimiento cuenta en la fecha en que ocurrió. Una reversa resta **en su propia fecha**, no en la del cobro original: un cobro de marzo revertido en abril suma a marzo y resta en abril.
+- **Periodo:** `from` y `to` son días completos, ambos inclusive. Sin filtros trae todo el historial.
+- **Qué muestra:** cobrado, revertido y neto (cobrado − revertido) en total, por medio de pago y por cliente, más la lista de movimientos.
+- **Excel:** hoja RESUMEN (totales, por medio, por cliente) y hoja MOVIMIENTOS (una fila por movimiento; las reversas van en negativo, así la columna Importe suma el neto).
+- **No es un saldo:** el reporte dice cuánto entró en el periodo, no cuánto debe cada cliente (eso es el saldo de cada pedido, arriba).
 
 ## Qué NO incluye todavía
-- Comprobantes adjuntos, calendario de vencimientos y reporte por cliente/periodo (siguen en #21).
+- Comprobantes adjuntos y calendario de vencimientos (siguen en #21).
 - Facturación fiscal, contabilidad ni integración bancaria.
 - Anticipo obligatorio, crédito o retención: no se inventa ninguna condición; se agregan cuando el propietario las defina.
 - Cobros en el portal de distribuidores (los proyectos de distribuidor sí aceptan cobros desde la tienda una vez son pedido).
 
 ## Pruebas
 `scripts/e2e-pagos.ts` (corre en el CI): validaciones, anticipo y abonos, sobrepago, reintentos y carreras, reversas, revisión del pedido, cancelación y borrado.
+
+`scripts/e2e-reporte-cobros.ts` (corre en el CI): permisos, validaciones, totales por periodo con una reversa en otro mes, por medio y por cliente, filtros, límites del día y Excel.

@@ -86,3 +86,74 @@ export function paymentInputProblem(input: {
   }
   return null;
 }
+
+/* ---------- Reporte de cobros por periodo y cliente ---------- */
+
+export interface PaymentReportRow {
+  id: string;
+  kind: string;
+  amount: number;
+  method: string;
+  paidAt: string | Date;
+  reference: string | null;
+  reason: string | null;
+  quotationId: string;
+  folio: string;
+  orderCode: string | null;
+  clientId: string | null;
+  clientName: string;
+}
+
+export interface PaymentBreakdown {
+  collected: number;
+  reversed: number;
+  /** Cobrado − revertido */
+  net: number;
+  count: number;
+}
+
+export interface PaymentReport {
+  totals: PaymentBreakdown;
+  byMethod: (PaymentBreakdown & { method: PaymentMethod })[];
+  byClient: (PaymentBreakdown & { key: string; clientId: string | null; clientName: string })[];
+}
+
+const emptyBreakdown = (): PaymentBreakdown => ({ collected: 0, reversed: 0, net: 0, count: 0 });
+
+function addTo(b: PaymentBreakdown, row: { kind: string; amount: number }) {
+  if (row.kind === 'REVERSA') b.reversed += row.amount;
+  else b.collected += row.amount;
+  b.count += 1;
+}
+
+function finish<T extends PaymentBreakdown>(b: T): T {
+  b.collected = round2(b.collected);
+  b.reversed = round2(b.reversed);
+  b.net = round2(b.collected - b.reversed);
+  return b;
+}
+
+/** Totales de los movimientos recibidos, por medio de pago y por cliente. Las reversas restan
+ *  en el periodo en que ocurrieron (su propia fecha), no en el del cobro original. */
+export function buildPaymentReport(rows: PaymentReportRow[]): PaymentReport {
+  const totals = emptyBreakdown();
+  const methods = new Map<PaymentMethod, PaymentBreakdown>(PAYMENT_METHODS.map((m) => [m, emptyBreakdown()]));
+  const clients = new Map<string, PaymentBreakdown & { key: string; clientId: string | null; clientName: string }>();
+  for (const r of rows) {
+    addTo(totals, r);
+    const m = methods.get(r.method as PaymentMethod);
+    if (m) addTo(m, r);
+    const key = r.clientId ?? `nombre:${r.clientName}`;
+    let c = clients.get(key);
+    if (!c) {
+      c = { ...emptyBreakdown(), key, clientId: r.clientId, clientName: r.clientName };
+      clients.set(key, c);
+    }
+    addTo(c, r);
+  }
+  return {
+    totals: finish(totals),
+    byMethod: PAYMENT_METHODS.map((method) => ({ method, ...finish(methods.get(method)!) })),
+    byClient: [...clients.values()].map(finish).sort((a, b) => b.net - a.net || a.clientName.localeCompare(b.clientName)),
+  };
+}

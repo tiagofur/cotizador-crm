@@ -728,7 +728,7 @@ async function createMaquilaFromInput(input: QuotationCreateInput) {
 }
 
 /** CRM: registra la cotización como interacción del cliente vinculado */
-async function logQuotationInteraction(
+export async function logQuotationInteraction(
   quotation: { id: string; folio: string; clientId: string | null; totalWithIva: number; status: string; source?: string },
   partCount: number
 ) {
@@ -738,17 +738,26 @@ async function logQuotationInteraction(
   const client = await db.client.findUnique({ where: { id: quotation.clientId } });
   if (!client) return;
   const esSolicitud = quotation.status === 'SOLICITUD';
-  // Etapas que avanzan a COTIZADO al recibir una cotización (sin degradar NEGOCIACION/GANADO/PERDIDO)
-  const promotesToQuoted = ['NUEVO', 'PROSPECTANDO', 'CONTACTADO'].includes(client.stage);
+  // Un borrador se guarda pero no se envía: no cuenta como cotización enviada al cliente
+  const esBorrador = quotation.status === 'BORRADOR';
+  // Etapas que avanzan a COTIZADO al enviar una cotización (sin degradar NEGOCIACION/GANADO/PERDIDO)
+  const promotesToQuoted = !esBorrador && ['NUEVO', 'PROSPECTANDO', 'CONTACTADO'].includes(client.stage);
+  const partes = `${partCount} partida${partCount === 1 ? '' : 's'}`;
   await db.$transaction([
     db.interaction.create({
       data: {
         clientId: client.id,
         type: 'COTIZACION',
-        subject: esSolicitud ? `Solicitud ${quotation.folio} (portal)` : `Cotización ${quotation.folio}`,
+        subject: esSolicitud
+          ? `Solicitud ${quotation.folio} (portal)`
+          : esBorrador
+            ? `Borrador ${quotation.folio}`
+            : `Cotización ${quotation.folio}`,
         content: esSolicitud
-          ? `Pre-cotización ${quotation.folio} solicitada desde el portal por ~${quotation.totalWithIva.toFixed(2)} MXN (${partCount} partida${partCount === 1 ? '' : 's'}); pendiente de confirmar en tienda.`
-          : `Se envió la cotización ${quotation.folio} por ${quotation.totalWithIva.toFixed(2)} MXN (${partCount} partida${partCount === 1 ? '' : 's'}).`,
+          ? `Pre-cotización ${quotation.folio} solicitada desde el portal por ~${quotation.totalWithIva.toFixed(2)} MXN (${partes}); pendiente de confirmar en tienda.`
+          : esBorrador
+            ? `Borrador ${quotation.folio} guardado por ${quotation.totalWithIva.toFixed(2)} MXN (${partes}); aún no se envía al cliente.`
+            : `Se envió la cotización ${quotation.folio} por ${quotation.totalWithIva.toFixed(2)} MXN (${partes}).`,
       },
     }),
     db.client.update({

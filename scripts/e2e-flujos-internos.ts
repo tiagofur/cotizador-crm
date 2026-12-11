@@ -193,8 +193,8 @@ async function main() {
     check(created.status === 'BORRADOR' && !!created.folio, `la cotización nace como Borrador (${created.folio})`);
     const quoteId = created.id as string;
     const afterCreate = await db.client.findUniqueOrThrow({ where: { id: buyer.id }, include: { interactions: true } });
-    check(afterCreate.stage === 'COTIZADO', 'cotizar deja al cliente en Cotizado');
-    check(afterCreate.interactions.some((i) => i.subject === `Cotización ${created.folio}`), 'la cotización deja nota en el historial del cliente');
+    check(afterCreate.stage !== 'COTIZADO', 'guardar un borrador no deja al cliente en Cotizado');
+    check(afterCreate.interactions.some((i) => i.subject === `Borrador ${created.folio}`), 'el borrador deja nota de borrador (no de envío) en el historial');
 
     const toPorAprobar = await patchQuotation(send('PATCH', `/api/quotations/${quoteId}`, adminCookie, { status: 'POR_APROBAR' }), P(quoteId));
     check(toPorAprobar.status === 400, 'Por aprobar no se asigna a mano en la API (400)');
@@ -202,6 +202,9 @@ async function main() {
     check(toSolicitud.status === 400, 'una cotización de tienda no regresa a Solicitud (400)');
     const toEnviada = await patchQuotation(send('PATCH', `/api/quotations/${quoteId}`, adminCookie, { status: 'ENVIADA' }), P(quoteId));
     check(toEnviada.status === 200 && (await body(toEnviada)).status === 'ENVIADA', 'Borrador → Enviada (200)');
+    const buyerAfterSend = await db.client.findUniqueOrThrow({ where: { id: buyer.id }, include: { interactions: true } });
+    check(buyerAfterSend.stage === 'COTIZADO', 'al enviar, el cliente pasa a Cotizado');
+    check(buyerAfterSend.interactions.some((i) => i.subject === `Cotización ${created.folio}`), 'al enviar queda la nota de envío en el historial');
 
     const ordered = await orderRoute(send('POST', `/api/quotations/${quoteId}/order`, tiendaCookie), P(quoteId));
     const orderedBody = await body(ordered);

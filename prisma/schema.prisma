@@ -303,6 +303,7 @@ model Quotation {
   cutPlans              CutPlan[]
   statusLogs            QuotationStatusLog[]
   payments              Payment[]
+  dues              PaymentDue[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -464,4 +465,22 @@ model Payment {
   createdAt      DateTime  @default(now())
 
   @@index([quotationId, paidAt])
+}
+
+/// Vencimiento de pago acordado de un pedido: una parte del total con su fecha límite.
+/// Es un plan, no un movimiento de dinero: se puede editar o quitar. El estado (cubierto,
+/// vencido…) no se guarda: se calcula repartiendo lo cobrado, del vencimiento más antiguo al más nuevo.
+model PaymentDue {
+  id            String    @id @default(cuid())
+  quotationId   String
+  quotation     Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  /// Día límite, guardado a mediodía UTC
+  dueDate       DateTime
+  amount        Float
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+
+  @@index([quotationId, dueDate])
 }

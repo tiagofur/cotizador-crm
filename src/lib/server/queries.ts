@@ -424,9 +424,12 @@ export async function computeQuotation(input: QuotationCreateInput) {
     ])
   );
 
-  const itemsForCalc = input.items
-    .map((i) => ({ furniture: furnitureMap.get(i.furnitureId), qty: i.qty }))
-    .filter((x): x is { furniture: FurnitureLike; qty: number } => !!x.furniture);
+  // Un mueble que no existe nunca se descarta en silencio: dejaría una cotización incompleta o en $0
+  const itemsForCalc = input.items.map((i) => {
+    const furniture = furnitureMap.get(i.furnitureId);
+    if (!furniture) throw new Error('Hay un mueble que ya no existe en el catálogo');
+    return { furniture, qty: i.qty };
+  });
 
   let countertop: MaterialLike | null = null;
   if (input.countertopMaterialId) {

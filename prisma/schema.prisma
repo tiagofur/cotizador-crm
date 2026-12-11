@@ -364,6 +364,9 @@ model QuotationItem {
   depth       Float     @default(0)
   unitCost    Float     @default(0)
   unitPrice   Float     @default(0)
+  /// Copia del despiece y herrajes con que se cotizó (ItemSnapshot de lib/server/quotation-snapshot.ts).
+  /// Producción la usa en vez del catálogo vivo; null en documentos anteriores a la copia.
+  snapshotJson String?
 }
 
 // Línea de material de una cotización de maquila: tableros completos + cintilla

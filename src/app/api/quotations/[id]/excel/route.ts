@@ -4,6 +4,7 @@ import { requireRole } from '@/lib/server/auth';
 import * as XLSX from 'xlsx';
 import { db } from '@/lib/db';
 import { getFinishProfile } from '@/lib/server/queries';
+import { productionDespiece } from '@/lib/server/quotation-snapshot';
 import { pieceAreaM2, pieceEdgeMl, type PieceLike } from '@/lib/pricing';
 
 type Params = { params: Promise<{ id: string }> };
@@ -17,23 +18,14 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const { id } = await params;
   const q = await db.quotation.findUnique({
     where: { id },
-    include: {
-      ...quotationInclude,
-      items: {
-        orderBy: { id: 'asc' as const },
-        include: { furniture: { include: { pieces: { orderBy: { order: 'asc' as const }, include: { material: true } }, hardwareItems: { include: { hardware: true } } } } },
-      },
-    },
+    include: { ...quotationInclude, items: { orderBy: { id: 'asc' as const } } },
   });
   if (!q) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
 
   const profile = await getFinishProfile(q.finish);
   const finishLabel = profile?.name ?? q.finish;
-  const materialForPiece = (p: { materialId: string | null; material: { name: string } | null; isFront: boolean }) => {
-    if (!profile || profile.usePieceMaterials) return p.material?.name ?? '—';
-    if (p.isFront) return profile.frontMaterial?.name ?? p.material?.name ?? '—';
-    return profile.bodyMaterial?.name ?? p.material?.name ?? '—';
-  };
+  // Despiece de lo que se vendió (copia guardada por partida; catálogo solo en documentos viejos)
+  const { lines: despiece, fromCatalog } = await productionDespiece(q, q.items);
 
   const wb = XLSX.utils.book_new();
 
@@ -43,6 +35,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     ['Folio', q.folio], ['Cliente', q.clientName],
     ['Fecha', q.createdAt.toLocaleDateString('es-MX')],
     ['Acabado', finishLabel], ['Moneda', 'MXN'],
+    ['Despiece', fromCatalog > 0
+      ? `${fromCatalog} partida(s) sin copia guardada: se tomaron del catálogo actual`
+      : 'Copia guardada al cotizar'],
     ['Factor de venta', q.factorSnapshot], ['IVA', `${(q.ivaAmount / Math.max(q.furnitureSale + q.countertopSale, 0.01) * 100).toFixed(0)}%`],
     [],
     ['CANT', 'CÓDIGO', 'MUEBLE', 'DIMENSIONES (mm)', 'COSTO UNIT.', 'PRECIO UNIT.', 'TOTAL'],
@@ -71,14 +66,13 @@ export async function GET(_req: NextRequest, { params }: Params) {
   ];
   let totalM2 = 0;
   let totalMl = 0;
-  for (const item of q.items) {
-    const f = item.furniture;
-    if (!f) continue;
-    for (const p of f.pieces) {
-      const materialName = materialForPiece(p);
+  for (const { qty: itemQty, snapshot } of despiece) {
+    const f = snapshot.furniture;
+    const item = { qty: itemQty };
+    for (const p of snapshot.pieces) {
+      const materialName = p.material?.name ?? '—';
       const pl: PieceLike = {
         name: p.name, qty: p.qty, length: p.length, width: p.width,
-        material: { id: p.materialId ?? '', name: materialName, type: 'TABLERO', costPerM2: 0, costPerMl: null, edgeBandCostMl: 0 },
         grain: p.grain, bandLong1: p.bandLong1, bandLong2: p.bandLong2, bandShort1: p.bandShort1, bandShort2: p.bandShort2,
       };
       const m2 = pieceAreaM2(pl) * item.qty;
@@ -103,11 +97,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
     ['MÓDULO', 'CANT MOD', 'HERRAJE', 'CANT TOTAL', 'UNIDAD', 'COSTO UNIT.', 'SUBTOTAL'],
   ];
   const hwSummary = new Map<string, { unit: string; cost: number; qty: number; sub: number }>();
-  for (const item of q.items) {
-    const f = item.furniture;
-    if (!f) continue;
-    for (const hi of f.hardwareItems) {
-      const h = hi.hardware;
+  for (const { qty: itemQty, snapshot } of despiece) {
+    const f = snapshot.furniture;
+    const item = { qty: itemQty };
+    for (const hi of snapshot.hardware) {
+      const h = hi;
       const qtyTotal = hi.qty * item.qty;
       const sub = qtyTotal * h.unitCost;
       herrajes.push([f.code, item.qty, h.name, qtyTotal, h.unit, round(h.unitCost), round(sub)]);

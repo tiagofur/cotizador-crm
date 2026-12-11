@@ -37,6 +37,10 @@ export async function quotationInputProblem(
   if (typeof input.clientName !== 'string' || !input.clientName.trim()) return 'El nombre del cliente es obligatorio';
   if (input.clientName.trim().length > 200) return 'El nombre del cliente es demasiado largo';
 
+  if (input.pricing !== undefined && input.pricing !== 'keep' && input.pricing !== 'current') {
+    return 'Modo de precios inválido';
+  }
+
   const kind = existing?.kind ?? input.kind ?? 'MUEBLE';
   if (kind !== 'MUEBLE' && kind !== 'MAQUILA') return 'Tipo de documento inválido';
   if (existing && input.kind && input.kind !== existing.kind) return 'No se puede cambiar el tipo de un documento';

@@ -1,7 +1,8 @@
 /* Helpers de servidor: consultas y cálculo de cotizaciones */
 import { db } from '@/lib/db';
-import { computeQuoteTotals, effectiveCostPerM2, type FurnitureLike, type MaterialLike, type Finish, type FinishProfileLike } from '@/lib/pricing';
-import { computeMaquilaTotals, planFromPieces, type MaquilaLineLike, type MaquilaPieceLike } from '@/lib/maquila-pricing';
+import { computeQuoteTotals, effectiveCostPerM2, frozenQuotePrices, type FrozenQuotePrices, type FurnitureLike, type MaterialLike, type Finish, type FinishProfileLike } from '@/lib/pricing';
+import { computeMaquilaTotals, frozenMaterialCosts, planFromPieces, withFrozenCosts, type FrozenMaterialCosts, type MaquilaLineLike, type MaquilaPieceLike } from '@/lib/maquila-pricing';
+import { buildItemSnapshot, type ItemSnapshot } from '@/lib/server/quotation-snapshot';
 import type { Prisma } from '@prisma/client';
 
 export const furnitureInclude = {
@@ -12,7 +13,8 @@ export const furnitureInclude = {
 export const maquilaLineInclude = { material: true };
 
 export const quotationInclude = {
-  items: { orderBy: { id: 'asc' as const } },
+  // La copia del despiece es pesada y solo la usa producción: no viaja en las listas
+  items: { orderBy: { id: 'asc' as const }, omit: { snapshotJson: true } },
   maquilaLines: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: maquilaLineInclude },
   maquilaPieces: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: { material: true } },
   countertopMaterial: true,
@@ -133,6 +135,9 @@ export interface QuotationCreateInput {
   /** Fecha estimada de entrega ('yyyy-MM-dd' o ISO); al crear se aplica el plazo por tipo si se omite */
   estimatedDeliveryAt?: string | null;
   revisionNote?: string | null;
+  /** Al editar: 'keep' conserva los precios guardados de lo que ya estaba (las partidas nuevas
+   *  toman el catálogo de hoy); 'current' recotiza todo con el catálogo de hoy. Default 'current'. */
+  pricing?: 'keep' | 'current';
 }
 
 /** Número más alto ya usado en folios con formato PREFIJO-AAAA-NNNN.
@@ -175,7 +180,7 @@ function withEffectiveCost<M extends { type?: string; costPerM2: number | null; 
 
 /** Actualiza una cotización. Pedidos (orderCode) crean una revisión del estado anterior. */
 export async function updateQuotationFromInput(id: string, input: QuotationCreateInput & { revisionNote?: string | null }) {
-  const existing = await db.quotation.findUnique({ where: { id }, include: { items: true, maquilaLines: { include: maquilaLineInclude } } });
+  const existing = await db.quotation.findUnique({ where: { id }, include: { items: { orderBy: { id: 'asc' } }, maquilaLines: { include: maquilaLineInclude } } });
   if (!existing) throw new Error('Cotización no encontrada');
 
   const kind = (existing.kind as 'MUEBLE' | 'MAQUILA') ?? 'MUEBLE';
@@ -196,6 +201,7 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
   }
 
   const esMaquila = kind === 'MAQUILA';
+  const keep = input.pricing === 'keep';
 
   const ops: Prisma.PrismaPromise<unknown>[] = [];
 
@@ -240,7 +246,7 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
 
   if (esMaquila) {
     const { cutRate, bandRate, totals, matMap, derivedLines, byPieces, cutsEstimated, sheetsEstimated } =
-      await computeMaquilaQuotation(input);
+      await computeMaquilaQuotation(input, keep ? frozenMaterialCosts(existing.maquilaLines) : null);
     ops.push(
       db.quotation.update({
         where: { id },
@@ -306,7 +312,14 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
       })
     );
   } else {
-    const { factor, labor, distributorDiscount, totals } = await computeQuotation(input);
+    const frozen = keep ? frozenQuotePrices(existing, input.finish) : null;
+    const { factor, labor, distributorDiscount, totals, snapshots } = await computeQuotation(input, frozen);
+    // Partida que conserva su precio: conserva también su copia de despiece (si la tenía)
+    const savedSnapshot = new Map(existing.items.filter((it) => it.furnitureId).map((it) => [it.furnitureId as string, it.snapshotJson]));
+    const snapshotJsonFor = (furnitureId: string) => {
+      const saved = frozen?.byFurniture.has(furnitureId) ? savedSnapshot.get(furnitureId) : null;
+      return saved ?? JSON.stringify(snapshots.get(furnitureId));
+    };
     ops.push(
       db.quotation.update({
         where: { id },
@@ -351,6 +364,7 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
               depth: it.furniture.depth,
               unitCost: it.unitCost,
               unitPrice: it.unitPrice,
+              snapshotJson: snapshotJsonFor(it.furniture.id),
             })),
           },
         },
@@ -392,7 +406,7 @@ async function withUniqueRetry<T>(create: () => Promise<T>): Promise<T> {
 
 /** Cálculo compartido entre crear y actualizar cotizaciones.
  *  Exportado para el portal de distribuidores: mismo motor, nunca precios calculados fuera de él. */
-export async function computeQuotation(input: QuotationCreateInput) {
+export async function computeQuotation(input: QuotationCreateInput, frozen: FrozenQuotePrices | null = null) {
   const settings = await getSettings();
   const factor = input.factor ?? settings.saleFactor;
   const labor = input.laborPerUnit ?? settings.laborPerUnit;
@@ -428,8 +442,12 @@ export async function computeQuotation(input: QuotationCreateInput) {
   const itemsForCalc = input.items.map((i) => {
     const furniture = furnitureMap.get(i.furnitureId);
     if (!furniture) throw new Error('Hay un mueble que ya no existe en el catálogo');
-    return { furniture, qty: i.qty };
+    return { furniture, qty: i.qty, frozen: frozen?.byFurniture.get(i.furnitureId) ?? null };
   });
+  // Copia del despiece con el acabado del documento, para producción
+  const snapshots = new Map<string, ItemSnapshot>(
+    furnitures.map((f) => [f.id, buildItemSnapshot(f, input.finish, profileRaw)])
+  );
 
   let countertop: MaterialLike | null = null;
   if (input.countertopMaterialId) {
@@ -449,15 +467,16 @@ export async function computeQuotation(input: QuotationCreateInput) {
     distributorDiscount,
     countertopFactor: settings.countertopFactor,
     countertopMultipleM: settings.countertopMultipleM,
+    frozenCountertop: frozen?.countertop ?? null,
   });
 
-  return { factor, labor, distributorDiscount, totals };
+  return { factor, labor, distributorDiscount, totals, snapshots };
 }
 
 /** Cálculo compartido de una cotización de maquila (valida materiales y aplica tarifario).
  *  Dos modos: despiece (maquilaPieces → se estiman hojas/cortes y se derivan las líneas)
  *  o venta directa de tableros (maquilaLines capturadas a mano). */
-async function computeMaquilaQuotation(input: QuotationCreateInput) {
+async function computeMaquilaQuotation(input: QuotationCreateInput, frozen: FrozenMaterialCosts | null = null) {
   const settings = await getSettings();
   const cutRate = input.cutCostPerPass ?? settings.cutCostPerPass;
   const bandRate = input.edgeBandServiceCostMl ?? settings.edgeBandServiceCostMl;
@@ -470,8 +489,9 @@ async function computeMaquilaQuotation(input: QuotationCreateInput) {
     ? Array.from(new Set(input.maquilaPieces!.map((p) => p.materialId).filter((x): x is string => !!x)))
     : (input.maquilaLines ?? []).map((l) => l.materialId);
   if (!wanted.length) throw new Error('Agrega al menos un material a la cotización de maquila');
+  // Con precios guardados, cada material que el documento ya tenía conserva su costo de hoja y cintilla
   const materials = await db.material.findMany({ where: { id: { in: wanted } } });
-  const matMap = new Map(materials.map((m) => [m.id, m]));
+  const matMap = new Map(materials.map((m) => [m.id, withFrozenCosts(m, frozen)]));
 
   let derivedLines: MaquilaLineCreateInput[];
   let estimatedCuts: number | null = null;
@@ -571,7 +591,7 @@ export async function createQuotationFromInput(input: QuotationCreateInput) {
 async function createQuotationFromInputOnce(input: QuotationCreateInput) {
   if ((input.kind ?? 'MUEBLE') === 'MAQUILA') return createMaquilaFromInput(input);
 
-  const { factor, labor, distributorDiscount, totals } = await computeQuotation(input);
+  const { factor, labor, distributorDiscount, totals, snapshots } = await computeQuotation(input);
   const estimatedDeliveryAt = await deliveryDateFor('MUEBLE', input.estimatedDeliveryAt);
 
   const folio = await nextFolio();
@@ -619,6 +639,7 @@ async function createQuotationFromInputOnce(input: QuotationCreateInput) {
           depth: it.furniture.depth,
           unitCost: it.unitCost,
           unitPrice: it.unitPrice,
+          snapshotJson: JSON.stringify(snapshots.get(it.furniture.id)),
         })),
       },
     },

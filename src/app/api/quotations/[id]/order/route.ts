@@ -4,7 +4,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
-import { nextOrderCode } from '@/lib/server/queries';
+import { furnitureInclude, getFinishProfile, nextOrderCode } from '@/lib/server/queries';
+import { buildItemSnapshot } from '@/lib/server/quotation-snapshot';
 import { conversionProblem } from '@/lib/quotation-status';
 import { logSaleToCrm } from '@/lib/server/crm';
 import { logDistributorOrderApproved } from '@/lib/server/distributors';
@@ -36,12 +37,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       orderCode = `PED-${year}-${String(n).padStart(4, '0')}`;
     }
 
+    // Partidas de cocina sin copia del despiece (documentos anteriores a la copia): se copia ahora,
+    // al volverse pedido, para que producción ya no dependa del catálogo
+    const pendingSnapshot = await missingSnapshotUpdates(q);
+
     // Al convertirse el cliente ya aceptó: cocina y maquila comparten ciclo y el pedido nace En Producción
-    const updated = await db.quotation.update({
-      where: { id },
-      data: { orderCode, status: 'PRODUCCION' },
-      include: { items: true, maquilaLines: { include: { material: true } } },
-    });
+    const [updated] = await db.$transaction([
+      db.quotation.update({
+        where: { id },
+        data: { orderCode, status: 'PRODUCCION' },
+        include: { items: { omit: { snapshotJson: true } }, maquilaLines: { include: { material: true } } },
+      }),
+      ...pendingSnapshot,
+    ]);
 
     if (q.source === 'DISTRIBUIDOR') {
       // La venta de un distribuidor queda registrada en su historial del CRM
@@ -74,4 +82,24 @@ export async function POST(req: NextRequest, { params }: Params) {
     console.error(e);
     return NextResponse.json({ error: 'No se pudo generar el pedido' }, { status: 500 });
   }
+}
+
+async function missingSnapshotUpdates(q: { id: string; kind: string; finish: string }) {
+  if (q.kind !== 'MUEBLE') return [];
+  const items = await db.quotationItem.findMany({ where: { quotationId: q.id, snapshotJson: null, furnitureId: { not: null } } });
+  if (!items.length) return [];
+  const profile = await getFinishProfile(q.finish);
+  const furniture = await db.furniture.findMany({
+    where: { id: { in: [...new Set(items.map((it) => it.furnitureId as string))] } },
+    include: furnitureInclude,
+  });
+  const byId = new Map(furniture.map((f) => [f.id, f]));
+  return items
+    .filter((it) => byId.has(it.furnitureId as string))
+    .map((it) =>
+      db.quotationItem.update({
+        where: { id: it.id },
+        data: { snapshotJson: JSON.stringify(buildItemSnapshot(byId.get(it.furnitureId as string)!, q.finish, profile)) },
+      })
+    );
 }

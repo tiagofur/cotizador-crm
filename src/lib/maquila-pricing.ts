@@ -130,6 +130,28 @@ export function planFromPieces(
   };
 }
 
+/** Costos unitarios guardados por material (hoja y cintilla) de un documento de maquila */
+export type FrozenMaterialCosts = Map<string, { sheetCost: number; edgeBandCostMl: number }>;
+
+export function frozenMaterialCosts(
+  lines: { materialId: string; unitSheetCost: number; unitBandCostMl: number }[]
+): FrozenMaterialCosts {
+  const map: FrozenMaterialCosts = new Map();
+  for (const l of lines) {
+    if (!map.has(l.materialId)) map.set(l.materialId, { sheetCost: l.unitSheetCost, edgeBandCostMl: l.unitBandCostMl });
+  }
+  return map;
+}
+
+/** El material con los costos guardados del documento, si los tiene; si no, tal cual del catálogo */
+export function withFrozenCosts<M extends { id: string; sheetCost?: number | null; edgeBandCostMl?: number | null }>(
+  m: M,
+  frozen: FrozenMaterialCosts | null | undefined
+): M {
+  const f = frozen?.get(m.id);
+  return f ? { ...m, sheetCost: f.sheetCost, edgeBandCostMl: f.edgeBandCostMl } : m;
+}
+
 export interface MaquilaTotalsInput {
   lines: MaquilaLineLike[];
   /** Pasadas de sierra del apartado de servicios */

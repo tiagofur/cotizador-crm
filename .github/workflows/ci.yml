@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Base temporal de CI: nunca la base operativa (db/custom.db)
+      DATABASE_URL: file:${{ runner.temp }}/ci.db
+      AUTH_SECRET: ci-only-secret-not-used-in-production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Instalar dependencias
+        run: bun install --frozen-lockfile
+
+      - name: Generar cliente de Prisma
+        run: bunx prisma generate
+
+      - name: TypeScript
+        run: bunx tsc --noEmit -p .
+
+      - name: Lint
+        run: bunx eslint .
+
+      - name: Preparar base temporal (esquema, datos de prueba, admin)
+        run: |
+          bunx prisma db push --skip-generate
+          bun prisma/seed.ts
+          bun scripts/ci-admin.ts
+
+      - name: Build de producción
+        run: bunx next build
+
+      - name: E2E de flujos internos
+        run: bun scripts/e2e-flujos-internos.ts
+
+      - name: E2E de optimización
+        run: bun scripts/e2e-optimization.ts
+
+      - name: E2E de distribuidores
+        run: bun scripts/e2e-distributors.ts
+
+      - name: E2E de validación de cotizaciones
+        run: bun scripts/e2e-cotizaciones-validacion.ts
+
+      - name: E2E de pedidos congelados
+        run: bun scripts/e2e-pedidos-congelados.ts
+
+      - name: E2E de bitácora de estado
+        run: bun scripts/e2e-bitacora-estado.ts

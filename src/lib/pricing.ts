@@ -195,6 +195,70 @@ export function furniturePrice(
 export interface QuoteItemInput {
   furniture: FurnitureLike;
   qty: number;
+  /** Precio guardado de la partida: si viene, se respeta en vez de recalcular con el catálogo */
+  frozen?: FrozenItemPrice | null;
+}
+
+/** Precio con que se guardó una partida y los parámetros con que se calculó */
+export interface FrozenItemPrice {
+  unitCost: number;
+  unitPrice: number;
+  factor: number;
+  labor: number;
+}
+
+/** Precios guardados de un documento, para editarlo sin cambiar en silencio lo que ya cotizó */
+export interface FrozenQuotePrices {
+  byFurniture: Map<string, FrozenItemPrice>;
+  countertop: FrozenCountertop | null;
+}
+
+/** Cubierta guardada: costo por metro y, para los mismos metros, el costo y la venta exactos */
+export interface FrozenCountertop {
+  materialId: string;
+  costPerMl: number;
+  mlBillable: number;
+  cost: number;
+  sale: number;
+}
+
+/** Precios guardados de un documento de cocina. Solo valen con el mismo acabado: otro acabado
+ *  cambia los materiales y obliga a recotizar. */
+export function frozenQuotePrices(
+  doc: {
+    finish: string;
+    factorSnapshot: number;
+    laborSnapshot: number;
+    countertopMaterialId: string | null;
+    countertopCost: number;
+    countertopSale: number;
+    countertopMl: number;
+    items: { furnitureId: string | null; unitCost: number; unitPrice: number }[];
+  },
+  finish: string
+): FrozenQuotePrices | null {
+  if (doc.finish !== finish) return null;
+  const byFurniture = new Map<string, FrozenItemPrice>();
+  for (const it of doc.items) {
+    if (!it.furnitureId || byFurniture.has(it.furnitureId)) continue;
+    byFurniture.set(it.furnitureId, {
+      unitCost: it.unitCost,
+      unitPrice: it.unitPrice,
+      factor: doc.factorSnapshot,
+      labor: doc.laborSnapshot,
+    });
+  }
+  const countertop =
+    doc.countertopMaterialId && doc.countertopMl > 0
+      ? {
+          materialId: doc.countertopMaterialId,
+          costPerMl: doc.countertopCost / doc.countertopMl,
+          mlBillable: doc.countertopMl,
+          cost: doc.countertopCost,
+          sale: doc.countertopSale,
+        }
+      : null;
+  return { byFurniture, countertop };
 }
 
 export interface QuoteTotalsInput {
@@ -208,6 +272,8 @@ export interface QuoteTotalsInput {
   distributorDiscount: number;
   countertopFactor: number;
   countertopMultipleM: number;
+  /** Costo por metro guardado de la cubierta: se usa si la cubierta elegida es la misma */
+  frozenCountertop?: FrozenCountertop | null;
 }
 
 export interface QuoteTotals {
@@ -239,7 +305,7 @@ export function roundUpTo(value: number, multiple: number): number {
 export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
   const {
     items, profile, countertop, countertopMlOverride, factor, laborPerUnit,
-    ivaRate, distributorDiscount, countertopFactor, countertopMultipleM,
+    ivaRate, distributorDiscount, countertopFactor, countertopMultipleM, frozenCountertop,
   } = input;
 
   // Importes a centavos en cada paso: el precio unitario se redondea, cada partida es
@@ -250,9 +316,14 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
   let totalUnits = 0;
   let countertopMlReal = 0;
   const perItem = items.map((it) => {
-    const rawCost = furnitureCost(it.furniture, profile);
+    const fz = it.frozen;
+    const rawCost = fz ? fz.unitCost : furnitureCost(it.furniture, profile);
     const unitCost = round2(rawCost);
-    const unitPrice = round2((rawCost + laborPerUnit) * factor);
+    // Partida guardada con el mismo factor y mano de obra: su precio queda exactamente igual
+    const unitPrice =
+      fz && fz.factor === factor && fz.labor === laborPerUnit
+        ? fz.unitPrice
+        : round2((rawCost + laborPerUnit) * factor);
     const total = round2(unitPrice * it.qty);
     furnitureCostRaw += rawCost * it.qty;
     furnitureSale += total;
@@ -267,12 +338,20 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
   const laborTotal = round2(laborPerUnit * totalUnits);
   furnitureSale = round2(furnitureSale);
 
-  const isCubierta = countertop && countertop.type === 'CUBIERTA' && (countertop.costPerMl || 0) > 0;
+  const ctRate =
+    countertop && frozenCountertop && frozenCountertop.materialId === countertop.id
+      ? frozenCountertop.costPerMl
+      : (countertop?.costPerMl || 0);
+  const isCubierta = countertop && countertop.type === 'CUBIERTA' && ctRate > 0;
   const countertopMl = countertopMlOverride != null && countertopMlOverride > 0 ? countertopMlOverride : countertopMlReal;
   const countertopMlBillable = isCubierta ? roundUpTo(countertopMl, countertopMultipleM) : 0;
-  const countertopCostRaw = isCubierta ? countertopMlBillable * (countertop.costPerMl || 0) : 0;
-  const countertopCost = round2(countertopCostRaw);
-  const countertopSale = round2(countertopCostRaw * countertopFactor);
+  const countertopCostRaw = isCubierta ? countertopMlBillable * ctRate : 0;
+  // Misma cubierta y mismos metros que el documento guardado: costo y venta quedan exactamente igual
+  const keepCountertop =
+    !!isCubierta && !!frozenCountertop && frozenCountertop.materialId === countertop!.id &&
+    Math.abs(frozenCountertop.mlBillable - countertopMlBillable) < 1e-9;
+  const countertopCost = keepCountertop ? frozenCountertop!.cost : round2(countertopCostRaw);
+  const countertopSale = keepCountertop ? frozenCountertop!.sale : round2(countertopCostRaw * countertopFactor);
 
   const subtotalSale = round2(furnitureSale + countertopSale);
   const ivaAmount = round2(subtotalSale * ivaRate);

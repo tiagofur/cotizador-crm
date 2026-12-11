@@ -571,6 +571,8 @@ export interface QuotationInput {
   /** Portal: marca los cortes como estimados y crea el documento como SOLICITUD */
   source?: 'TIENDA' | 'PORTAL';
   cutsEstimated?: boolean;
+  /** Al editar: 'keep' (default) conserva los precios guardados; 'current' recotiza con el catálogo de hoy */
+  pricing?: 'keep' | 'current';
 }
 
 export const COTIZACION_STATUSES: QuotationStatus[] = ['SOLICITUD', 'BORRADOR', 'ENVIADA', 'ACEPTADA', 'RECHAZADA', 'POR_APROBAR', 'CANCELADA'];

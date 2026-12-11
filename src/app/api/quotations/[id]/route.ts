@@ -82,7 +82,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
     if (!refs) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
     const problem = await quotationInputProblem(input, refs);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-    const quotation = await updateQuotationFromInput(id, input);
+    // Editar nunca cambia en silencio lo ya cotizado: se conservan los precios guardados salvo que
+    // la pantalla pida expresamente recotizar con el catálogo de hoy
+    const pricing = input.pricing === 'current' ? 'current' : 'keep';
+    const quotation = await updateQuotationFromInput(id, { ...input, pricing });
     return NextResponse.json(quotation);
   } catch (e) {
     console.error('PUT /api/quotations/[id] error:', e);

@@ -21,6 +21,7 @@ import {
 } from '@/lib/quotation-status';
 import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
+import PaymentsPanel from '@/components/quotes/payments-panel';
 import QuotesKanban from '@/components/quotes/quotes-kanban';
 import { money, num, formatDate, dims, toDateInput } from '@/lib/format';
 import { toast } from 'sonner';
@@ -959,6 +960,11 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                   </p>
                 )}
               </div>
+
+              {/* Cobros: solo pedidos */}
+              {detail.orderCode && (
+                <PaymentsPanel quotationId={detail.id} total={detail.totalWithIva} cancelled={detail.status === 'CANCELADA'} />
+              )}
 
               {/* Despiece del cliente (maquila) */}
               {detail.kind === 'MAQUILA' && !!detail.maquilaPieces?.length && (

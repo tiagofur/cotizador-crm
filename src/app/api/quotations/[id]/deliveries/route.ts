@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { deliveryInputProblem } from '@/lib/deliveries';
 import { isUniqueViolation } from '@/lib/server/payments';
+import { retryTransient, serialized } from '@/lib/server/serialize';
 import { listDeliveries, orderedLines, progressFor } from '@/lib/server/deliveries';
 import { parseDeliveryDate } from '@/lib/server/queries';
 
@@ -63,7 +64,8 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const user = await getAuthUser(req);
   try {
-    const result = await db.$transaction(async (tx) => {
+    // Revisar lo pendiente y escribir va en fila por pedido: dos entregas simultáneas no se pisan
+    const result = await serialized(`delivery:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
       const q = await tx.quotation.findUnique({ where: { id }, select: { orderCode: true, status: true, kind: true, rev: true } });
       if (!q) return { error: 'Pedido no encontrado', status: 404 } as const;
       if (!q.orderCode) return { error: 'Solo un pedido recibe entregas', status: 400 } as const;
@@ -104,12 +106,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         include: { lines: true },
       });
       return { delivery } as const;
-    });
+    })));
     if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ delivery: result.delivery, progress: await progressFor(id) }, { status: 201 });
   } catch (e) {
     // Dos altas con la misma clave a la vez: la clave única deja pasar solo una y la otra devuelve la ya registrada
     if (isUniqueViolation(e)) return (await replayOf()) ?? NextResponse.json({ error: 'No se pudo registrar la entrega' }, { status: 409 });
+    console.error('POST /api/quotations/[id]/deliveries error:', e);
     return NextResponse.json({ error: 'No se pudo registrar la entrega' }, { status: 500 });
   }
 }

@@ -7,6 +7,7 @@ import { round2 } from '@/lib/num';
 import { money } from '@/lib/format';
 import { MAX_DUES_PER_ORDER, dueInputProblem } from '@/lib/payments';
 import { dueScheduleFor } from '@/lib/server/payments';
+import { retryTransient, serialized } from '@/lib/server/serialize';
 import { parseDeliveryDate } from '@/lib/server/queries';
 
 type Params = { params: Promise<{ id: string }> };
@@ -37,7 +38,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!dueDate) return NextResponse.json({ error: 'La fecha de vencimiento no es válida (aaaa-mm-dd)' }, { status: 400 });
 
   const user = await getAuthUser(req);
-  const result = await db.$transaction(async (tx) => {
+  // Sumar lo ya programado y escribir va en fila por pedido: dos altas simultáneas no rebasan el total
+  const result = await serialized(`dues:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
     const q = await tx.quotation.findUnique({ where: { id }, select: { orderCode: true, status: true, totalWithIva: true } });
     if (!q) return { error: 'Pedido no encontrado', status: 404 } as const;
     if (!q.orderCode) return { error: 'Solo un pedido tiene vencimientos de pago', status: 400 } as const;
@@ -62,7 +64,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       },
     });
     return { due } as const;
-  });
+  })));
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ due: result.due, dues: await dueScheduleFor(id) }, { status: 201 });
 }

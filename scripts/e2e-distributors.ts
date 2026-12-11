@@ -108,6 +108,9 @@ async function main() {
     return { status: res.status, cookie: setCookie.split(';')[0], body: (await res.json()) as Json };
   }
 
+  // Ficha que NO es distribuidor (no depende de que la base ya tenga clientes)
+  const plainClient = await db.client.create({ data: { name: `ZZ-E2E Cliente simple ${ts}`, kind: 'PROSPECTO' } });
+
   try {
     /* ---------- 1. Altas de usuario: solo ADMIN ---------- */
     const deniedCreate = await createUser(send('POST', '/api/users', tiendaCookie, { name: 'X', role: 'TIENDA', email: 'x@x.mx' }));
@@ -128,7 +131,7 @@ async function main() {
     const dup = await createUser(send('POST', '/api/users', adminCookie, { name: 'Otro', role: 'DISTRIBUIDOR', clientId: distA.id }));
     check(dup.status === 409, 'un distribuidor no puede tener dos usuarios (409)');
     const badKind = await createUser(
-      send('POST', '/api/users', adminCookie, { name: 'X', role: 'DISTRIBUIDOR', clientId: (await db.client.findFirst({ where: { kind: { not: 'DISTRIBUIDOR' } } }))!.id })
+      send('POST', '/api/users', adminCookie, { name: 'X', role: 'DISTRIBUIDOR', clientId: plainClient.id })
     );
     check(badKind.status === 400, 'el rol DISTRIBUIDOR exige una ficha de tipo Distribuidor (400)');
 
@@ -444,7 +447,7 @@ async function main() {
     check(inactiveSession.status === 401, 'una sesión de usuario desactivado deja de valer (401)');
   } finally {
     /* ---------- Limpieza ---------- */
-    const ids = [distA.id, distB.id];
+    const ids = [distA.id, distB.id, plainClient.id];
     await db.quotation.deleteMany({ where: { clientId: { in: ids } } });
     await db.quotation.deleteMany({ where: { folio: { startsWith: 'ZZ-E2E-' } } });
     await db.furniture.deleteMany({ where: { code: { startsWith: 'ZZ-E2E-RET-' } } });

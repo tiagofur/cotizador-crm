@@ -127,6 +127,10 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
       select: { folio: true, orderCode: true, clientId: true },
     });
     if (!existing) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+    // Un pedido con cobros no se borra: se cancela (los cobros se corrigen con reversas)
+    if (await db.payment.count({ where: { quotationId: id } })) {
+      return NextResponse.json({ error: 'Este pedido tiene cobros registrados: cancélalo en lugar de borrarlo' }, { status: 409 });
+    }
     await db.$transaction(async (tx) => {
       await tx.quotation.delete({ where: { id } });
       // La nota que el documento dejó en el historial de su cliente del CRM se va con él:

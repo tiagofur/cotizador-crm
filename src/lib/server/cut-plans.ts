@@ -14,9 +14,9 @@ import {
   type CutPlanConfig,
   type CutPlanResult,
 } from '@/lib/optimizer';
-import { computeMaquilaTotals, type MaquilaLineLike } from '@/lib/maquila-pricing';
-import { pieceMaterialFor } from '@/lib/pricing';
-import { furnitureInclude, getFinishProfile, getSettings, quotationInclude } from '@/lib/server/queries';
+import { computeMaquilaTotals, frozenMaterialCosts, withFrozenCosts, type MaquilaLineLike } from '@/lib/maquila-pricing';
+import { getSettings, quotationInclude } from '@/lib/server/queries';
+import { productionDespiece } from '@/lib/server/quotation-snapshot';
 import { isEditable } from '@/lib/quotation-status';
 import type { CutPlanConfigInput, CutPlanDTO, CutPlanStatusDTO, QuotationKind } from '@/lib/types';
 import type { Prisma } from '@prisma/client';
@@ -63,22 +63,16 @@ export async function buildCutInputRows(quotationId: string): Promise<{ quotatio
       });
     }
   } else {
-    const furnitureIds = [...new Set(q.items.map((it) => it.furnitureId).filter((x): x is string => !!x))];
-    const furnitureList = await db.furniture.findMany({ where: { id: { in: furnitureIds } }, include: furnitureInclude });
-    const profile = await getFinishProfile(q.finish);
-    const qtyByFurniture = new Map<string, number>();
-    for (const it of q.items) {
-      if (!it.furnitureId) continue;
-      qtyByFurniture.set(it.furnitureId, (qtyByFurniture.get(it.furnitureId) ?? 0) + it.qty);
-    }
-    for (const f of furnitureList) {
-      const mult = qtyByFurniture.get(f.id) ?? 1;
-      for (const p of f.pieces) {
-        const mat = pieceMaterialFor(p, profile);
+    // Lo que se vendió: la copia guardada de cada partida (o el catálogo en documentos viejos)
+    const items = await db.quotationItem.findMany({ where: { quotationId }, orderBy: { id: 'asc' } });
+    const { lines } = await productionDespiece(q, items);
+    for (const { qty: mult, snapshot } of lines) {
+      for (const p of snapshot.pieces) {
+        const mat = p.material;
         // Las cubiertas se venden por ml; solo los tableros entran a la optimización
         if (!mat || (mat.type ?? 'TABLERO') !== 'TABLERO') continue;
         rows.push({
-          name: `${f.code} · ${p.name}`,
+          name: `${snapshot.furniture.code} · ${p.name}`,
           code: p.code,
           qty: p.qty * mult,
           length: p.length,
@@ -202,33 +196,16 @@ export interface CutPlanHardwareItem {
 
 /** Herrajes agregados de una cocina (partidas × herrajes del mueble) para la lista de compras */
 export async function getMuebleHardware(quotationId: string): Promise<CutPlanHardwareItem[]> {
-  const q = await db.quotation.findUnique({ where: { id: quotationId }, include: { items: true } });
+  const q = await db.quotation.findUnique({ where: { id: quotationId }, include: { items: { orderBy: { id: 'asc' } } } });
   if (!q || q.kind !== 'MUEBLE') return [];
-  const furnitureIds = [...new Set(q.items.map((it) => it.furnitureId).filter((x): x is string => !!x))];
-  if (!furnitureIds.length) return [];
-  const furnitureList = await db.furniture.findMany({
-    where: { id: { in: furnitureIds } },
-    include: { hardwareItems: { include: { hardware: true } } },
-  });
-  const qtyByFurniture = new Map<string, number>();
-  for (const it of q.items) {
-    if (!it.furnitureId) continue;
-    qtyByFurniture.set(it.furnitureId, (qtyByFurniture.get(it.furnitureId) ?? 0) + it.qty);
-  }
+  const { lines } = await productionDespiece(q, q.items);
   const agg = new Map<string, CutPlanHardwareItem>();
-  for (const f of furnitureList) {
-    const mult = qtyByFurniture.get(f.id) ?? 0;
-    for (const hi of f.hardwareItems) {
+  for (const { qty: mult, snapshot } of lines) {
+    for (const hi of snapshot.hardware) {
       if (mult <= 0 || hi.qty <= 0) continue;
       const prev = agg.get(hi.hardwareId);
       if (prev) prev.qty += hi.qty * mult;
-      else
-        agg.set(hi.hardwareId, {
-          hardwareId: hi.hardwareId,
-          name: hi.hardware?.name ?? 'Herraje',
-          unit: hi.hardware?.unit ?? 'Pieza',
-          qty: hi.qty * mult,
-        });
+      else agg.set(hi.hardwareId, { hardwareId: hi.hardwareId, name: hi.name, unit: hi.unit, qty: hi.qty * mult });
     }
   }
   return [...agg.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
@@ -302,9 +279,11 @@ export async function applyCutPlan(quotationId: string, planId: string): Promise
   const settings = await getSettings();
   const esMaquila = q.kind === 'MAQUILA';
   const esPedido = !!q.orderCode;
-  // Costos vivos del catálogo: líneas y totales comparten los mismos snapshots
+  // Aplicar el plan cambia hojas y pasadas, no precios: un material que el documento ya tenía
+  // conserva su costo guardado; solo uno nuevo toma el del catálogo
+  const frozen = frozenMaterialCosts(q.maquilaLines);
   const materials = await db.material.findMany({ where: { id: { in: result.stats.map((s) => s.materialId) } } });
-  const matMap = new Map(materials.map((m) => [m.id, m]));
+  const matMap = new Map(materials.map((m) => [m.id, withFrozenCosts(m, frozen)]));
   const ops: Prisma.PrismaPromise<unknown>[] = [
     db.cutPlan.updateMany({ where: { quotationId, status: 'APLICADO' }, data: { status: 'BORRADOR', appliedAt: null } }),
     db.cutPlan.update({ where: { id: plan.id }, data: { status: 'APLICADO', appliedAt: new Date() } }),

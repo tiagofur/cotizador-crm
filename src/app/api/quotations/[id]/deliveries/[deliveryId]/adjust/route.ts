@@ -33,6 +33,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!original) return NextResponse.json({ error: 'Entrega no encontrada' }, { status: 404 });
   if (original.kind === 'AJUSTE') return NextResponse.json({ error: 'Un ajuste no se vuelve a ajustar: registra la entrega correcta' }, { status: 400 });
   if (original.adjustment) return NextResponse.json({ error: 'Esta entrega ya fue ajustada' }, { status: 409 });
+  // Anular una entrega de la que parte un caso de posventa dejaría el caso sin origen
+  if ((await db.warrantyCase.count({ where: { deliveryId: original.id } })) > 0) {
+    return NextResponse.json({ error: 'De esta entrega parte un caso de posventa: no se puede ajustar mientras exista' }, { status: 409 });
+  }
 
   const user = await getAuthUser(req);
   try {

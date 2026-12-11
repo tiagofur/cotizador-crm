@@ -1,0 +1,54 @@
+# Cobros de pedidos
+
+Registro de anticipos y abonos por pedido, con saldo y reversas. Issue #21 (primera versión).
+
+## Qué hay
+- Un **cobro** (`Payment`, `kind = COBRO`): importe, medio (efectivo, transferencia o tarjeta), fecha real del movimiento, referencia y nota opcionales, y quién lo capturó.
+- Una **reversa** (`kind = REVERSA`): corrige un cobro. Tiene el mismo importe y medio que el original, apunta a él (`reversesId`) y **exige motivo**.
+- Solo un **pedido** (documento con código `PED-…`) recibe cobros. Una cotización no.
+
+## Cómo se calcula el saldo
+Lo implementa `summarizePayments` en `src/lib/payments.ts`, el mismo cálculo para el servidor y la pantalla.
+
+```
+cobrado = Σ importes de COBRO − Σ importes de REVERSA
+diferencia = total vendido − cobrado        (todo redondeado a centavos)
+```
+
+| Condición | Estado | Pendiente | Saldo a favor |
+|---|---|---|---|
+| cobrado ≤ 0 | Sin cobros | total | 0 |
+| diferencia > 0 | Cobro parcial | diferencia | 0 |
+| diferencia = 0 | Pagado | 0 | 0 |
+| diferencia < 0 | Saldo a favor | 0 | −diferencia |
+
+- El **total vendido** es el total con IVA vigente del pedido. Registrar un cobro **no lo modifica**.
+- Un **sobrepago se permite** y se muestra como saldo a favor. No se oculta ni se corta en cero.
+- Si el pedido se edita (revisión) y su total cambia, los cobros se conservan y el saldo se recalcula con el total nuevo.
+- El estado de cobro es **independiente** del estado de producción: un pedido puede estar pagado y sin fabricar, o entregado con saldo.
+
+## Reglas de integridad
+- **Nada confirmado se borra ni se edita.** Un cobro se corrige con una reversa enlazada. No existe DELETE de cobros.
+- Un cobro se revierte **una sola vez** (`reversesId` es único). Dos reversas simultáneas: una procede, la otra recibe 409. Una reversa no se revierte; si hace falta, se registra un cobro nuevo.
+- **Reintentos:** el alta acepta `idempotencyKey`. Reenviar la misma clave devuelve el cobro ya registrado (`replay: true`) y no duplica. La misma clave en otro pedido da 409. La pantalla genera una clave por intento de alta.
+- Un pedido **cancelado** ya no recibe cobros nuevos, pero sus cobros sí se pueden revertir (devolución).
+- Un pedido **con cobros no se borra** (409): se cancela.
+- Validación de entrada: importe mayor a cero, hasta 10,000,000 y con dos decimales; medio de la lista; fecha no futura; referencia hasta 120 caracteres; nota y motivo hasta 300.
+
+## API
+Roles ADMIN y TIENDA.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/quotations/[id]/payments` | Movimientos (más recientes primero, con la marca `reversed`) y saldo |
+| POST | `/api/quotations/[id]/payments` | Registra un cobro: `{ amount, method, paidAt?, reference?, note?, idempotencyKey? }` |
+| POST | `/api/quotations/[id]/payments/[paymentId]/reverse` | Revierte un cobro: `{ reason }` |
+
+## Qué NO incluye todavía
+- Comprobantes adjuntos, calendario de vencimientos y reporte por cliente/periodo (siguen en #21).
+- Facturación fiscal, contabilidad ni integración bancaria.
+- Anticipo obligatorio, crédito o retención: no se inventa ninguna condición; se agregan cuando el propietario las defina.
+- Cobros en el portal de distribuidores (los proyectos de distribuidor sí aceptan cobros desde la tienda una vez son pedido).
+
+## Pruebas
+`scripts/e2e-pagos.ts` (corre en el CI): validaciones, anticipo y abonos, sobrepago, reintentos y carreras, reversas, revisión del pedido, cancelación y borrado.

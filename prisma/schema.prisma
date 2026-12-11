@@ -302,6 +302,7 @@ model Quotation {
   maquilaPieces         MaquilaPiece[]
   cutPlans              CutPlan[]
   statusLogs            QuotationStatusLog[]
+  payments              Payment[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -432,4 +433,35 @@ model MaquilaPiece {
   bandA2      Boolean   @default(false)
   notes       String?
   order       Int       @default(0)
+}
+
+/// Cobros de un pedido. Un movimiento confirmado nunca se borra ni se edita: se corrige con una
+/// REVERSA enlazada al cobro original (con motivo). El total vendido no cambia al cobrar.
+model Payment {
+  id             String    @id @default(cuid())
+  quotationId    String
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  /// COBRO suma a lo cobrado; REVERSA lo resta y apunta al cobro que corrige
+  kind           String    @default("COBRO")
+  /// Siempre positivo; el signo lo da `kind`
+  amount         Float
+  /// EFECTIVO | TRANSFERENCIA | TARJETA
+  method         String
+  reference      String?
+  note           String?
+  /// Fecha real del movimiento (no la de captura)
+  paidAt         DateTime
+  /// Solo REVERSA: el cobro que corrige. Único: un cobro se revierte una sola vez
+  reversesId     String?   @unique
+  reverses       Payment?  @relation("PaymentReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversal       Payment?  @relation("PaymentReversal")
+  /// Solo REVERSA: motivo obligatorio
+  reason         String?
+  /// Permite reintentar un alta sin duplicarla
+  idempotencyKey String?   @unique
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime  @default(now())
+
+  @@index([quotationId, paidAt])
 }

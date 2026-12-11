@@ -61,3 +61,6 @@ jobs:
 
       - name: E2E de bitácora de estado
         run: bun scripts/e2e-bitacora-estado.ts
+
+      - name: E2E de pagos
+        run: bun scripts/e2e-pagos.ts

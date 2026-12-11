@@ -34,10 +34,17 @@ export async function GET(req: NextRequest) {
     );
     return { ...m, costPerM2: derived, baseCostPerM2: base };
   });
+  // Piezas y acabados llevan el MISMO material derivado (costo/m² desde la hoja y la merma vigente)
+  // que usa el servidor al guardar; con el costo/m² capturado, la pantalla mostraba otro precio
+  const materialById = new Map(materialsClean.map((m) => [m.id as string, m]));
+  const derivedMaterial = <M extends { id: string } | null>(m: M) => (m ? (materialById.get(m.id) ?? m) : m);
   const hardwareClean = hardware.map((h) => sanitizeNums(h as unknown as Record<string, unknown>, HARDWARE_NUM_KEYS, 4));
   const furnitureClean = furniture.map((f) => ({
     ...sanitizeNums(f as unknown as Record<string, unknown>, FURNITURE_NUM_KEYS),
-    pieces: f.pieces.map((p) => sanitizeNums(p as unknown as Record<string, unknown>, PIECE_NUM_KEYS)),
+    pieces: f.pieces.map((p) => ({
+      ...sanitizeNums(p as unknown as Record<string, unknown>, PIECE_NUM_KEYS),
+      material: derivedMaterial(p.material),
+    })),
     hardwareItems: f.hardwareItems.map((hi) => ({
       ...hi,
       hardware: sanitizeNums(hi.hardware as unknown as Record<string, unknown>, HARDWARE_NUM_KEYS, 4),
@@ -48,7 +55,11 @@ export async function GET(req: NextRequest) {
     furniture: furnitureClean,
     materials: materialsClean,
     hardware: hardwareClean,
-    finishProfiles,
+    finishProfiles: finishProfiles.map((fp) => ({
+      ...fp,
+      bodyMaterial: derivedMaterial(fp.bodyMaterial),
+      frontMaterial: derivedMaterial(fp.frontMaterial),
+    })),
     settings,
   });
 }

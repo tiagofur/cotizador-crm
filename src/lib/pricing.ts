@@ -5,6 +5,8 @@
  * Precio = (costo + mano de obra/unidad × unidades) × factor de venta
  * ============================================================ */
 
+import { round2 } from './num';
+
 /** Identificador de acabado: 'BLANCO'/'MADERADO' históricos o id de un FinishProfile */
 export type Finish = string;
 
@@ -240,15 +242,20 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
     ivaRate, distributorDiscount, countertopFactor, countertopMultipleM,
   } = input;
 
-  let furnitureCostTotal = 0;
+  // Importes a centavos en cada paso: el precio unitario se redondea, cada partida es
+  // unitario × cantidad y los totales son la suma de lo que el cliente ve en el documento.
+  // Así las partidas del PDF suman exactamente el subtotal, y el IVA se calcula sobre ese subtotal.
+  let furnitureCostRaw = 0;
+  let furnitureSale = 0;
   let totalUnits = 0;
   let countertopMlReal = 0;
   const perItem = items.map((it) => {
-    const unitCost = furnitureCost(it.furniture, profile);
-    const costPlusLabor = unitCost + laborPerUnit;
-    const unitPrice = costPlusLabor * factor;
-    const total = unitPrice * it.qty;
-    furnitureCostTotal += unitCost * it.qty;
+    const rawCost = furnitureCost(it.furniture, profile);
+    const unitCost = round2(rawCost);
+    const unitPrice = round2((rawCost + laborPerUnit) * factor);
+    const total = round2(unitPrice * it.qty);
+    furnitureCostRaw += rawCost * it.qty;
+    furnitureSale += total;
     totalUnits += it.qty;
     if (it.furniture.appliesCountertop) {
       countertopMlReal += it.furniture.countertopWidthM * it.qty;
@@ -256,25 +263,26 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
     return { furniture: it.furniture, qty: it.qty, unitCost, unitPrice, total };
   });
 
-  const laborTotal = laborPerUnit * totalUnits;
-  // Venta de muebles = (costo directo + mano de obra total) × factor
-  const furnitureSale = (furnitureCostTotal + laborTotal) * factor;
+  const furnitureCostTotal = round2(furnitureCostRaw);
+  const laborTotal = round2(laborPerUnit * totalUnits);
+  furnitureSale = round2(furnitureSale);
 
   const isCubierta = countertop && countertop.type === 'CUBIERTA' && (countertop.costPerMl || 0) > 0;
   const countertopMl = countertopMlOverride != null && countertopMlOverride > 0 ? countertopMlOverride : countertopMlReal;
   const countertopMlBillable = isCubierta ? roundUpTo(countertopMl, countertopMultipleM) : 0;
-  const countertopCost = isCubierta ? countertopMlBillable * (countertop.costPerMl || 0) : 0;
-  const countertopSale = countertopCost * countertopFactor;
+  const countertopCostRaw = isCubierta ? countertopMlBillable * (countertop.costPerMl || 0) : 0;
+  const countertopCost = round2(countertopCostRaw);
+  const countertopSale = round2(countertopCostRaw * countertopFactor);
 
-  const subtotalSale = furnitureSale + countertopSale;
-  const ivaAmount = subtotalSale * ivaRate;
-  const totalWithIva = subtotalSale + ivaAmount;
+  const subtotalSale = round2(furnitureSale + countertopSale);
+  const ivaAmount = round2(subtotalSale * ivaRate);
+  const totalWithIva = round2(subtotalSale + ivaAmount);
 
-  const distributorFurniture = furnitureSale * (1 - distributorDiscount);
-  const distributorCountertop = countertopSale * (1 - distributorDiscount);
-  const distributorSubtotal = distributorFurniture + distributorCountertop;
-  const distributorIva = distributorSubtotal * ivaRate;
-  const distributorTotal = distributorSubtotal + distributorIva;
+  const distributorFurniture = round2(furnitureSale * (1 - distributorDiscount));
+  const distributorCountertop = round2(countertopSale * (1 - distributorDiscount));
+  const distributorSubtotal = round2(distributorFurniture + distributorCountertop);
+  const distributorIva = round2(distributorSubtotal * ivaRate);
+  const distributorTotal = round2(distributorSubtotal + distributorIva);
 
   return {
     totalUnits,

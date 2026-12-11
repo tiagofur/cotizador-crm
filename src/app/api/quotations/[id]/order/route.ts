@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { furnitureInclude, getFinishProfile, nextOrderCode } from '@/lib/server/queries';
 import { buildItemSnapshot } from '@/lib/server/quotation-snapshot';
 import { conversionProblem } from '@/lib/quotation-status';
+import { statusLogCreate } from '@/lib/server/status-log';
 import { logSaleToCrm } from '@/lib/server/crm';
 import { logDistributorOrderApproved } from '@/lib/server/distributors';
 
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const pendingSnapshot = await missingSnapshotUpdates(q);
 
     // Al convertirse el cliente ya aceptó: cocina y maquila comparten ciclo y el pedido nace En Producción
+    const user = await getAuthUser(req);
     const [updated] = await db.$transaction([
       db.quotation.update({
         where: { id },
@@ -49,6 +51,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         include: { items: { omit: { snapshotJson: true } }, maquilaLines: { include: { material: true } } },
       }),
       ...pendingSnapshot,
+      statusLogCreate(id, q.status, 'PRODUCCION', user),
     ]);
 
     if (q.source === 'DISTRIBUIDOR') {

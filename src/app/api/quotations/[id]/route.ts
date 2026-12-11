@@ -6,6 +6,8 @@ import { statusChangeProblem } from '@/lib/quotation-status';
 import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, type QuotationCreateInput } from '@/lib/server/queries';
 import { existingRefs, quotationInputProblem } from '@/lib/server/quotation-input';
 import { syncLastContact } from '@/lib/server/crm';
+import { statusLogCreate } from '@/lib/server/status-log';
+import { getAuthUser } from '@/lib/server/auth';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -15,7 +17,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const { id } = await params;
   const quotation = await db.quotation.findUnique({
     where: { id },
-    include: { ...quotationInclude, revisions: { orderBy: { rev: 'desc' as const } } },
+    include: {
+      ...quotationInclude,
+      revisions: { orderBy: { rev: 'desc' as const } },
+      statusLogs: { orderBy: { createdAt: 'desc' as const } },
+    },
   });
   if (!quotation) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
   return NextResponse.json(quotation);
@@ -46,6 +52,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // Los estados válidos dependen del documento (pedido o cotización, y su origen): misma regla
     // que usa la pantalla para armar su lista
+    let fromStatus: string | null = null;
     if (body.status !== undefined) {
       const current = await db.quotation.findUnique({
         where: { id },
@@ -63,8 +70,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       data.status = body.status;
+      fromStatus = current.status;
     }
-    const quotation = await db.quotation.update({ where: { id }, data, include: quotationInclude });
+    // Un cambio de estado queda en la bitácora, en la misma transacción que el cambio
+    const statusChanged = fromStatus !== null && fromStatus !== data.status;
+    const user = statusChanged ? await getAuthUser(req) : null;
+    const [quotation] = await db.$transaction([
+      db.quotation.update({ where: { id }, data, include: quotationInclude }),
+      ...(statusChanged ? [statusLogCreate(id, fromStatus, String(data.status), user)] : []),
+    ]);
     return NextResponse.json(quotation);
   } catch {
     return NextResponse.json({ error: 'Error al actualizar cotización' }, { status: 400 });

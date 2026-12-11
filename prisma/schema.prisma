@@ -9,9 +9,9 @@ datasource db {
 
 // TABLERO | CUBIERTA
 model Material {
-  id             String   @id @default(cuid())
-  name           String   @unique
-  type           String   @default("TABLERO")
+  id             String          @id @default(cuid())
+  name           String          @unique
+  type           String          @default("TABLERO")
   costPerM2      Float?
   costPerMl      Float?
   edgeBandCostMl Float?
@@ -21,8 +21,8 @@ model Material {
   sheetCost      Float?
   thickness      String?
   notes          String?
-  isMaderado     Boolean  @default(false)
-  active         Boolean  @default(true)
+  isMaderado     Boolean         @default(false)
+  active         Boolean         @default(true)
   pieces         Piece[]
   settings       Settings[]
   quotations     Quotation[]
@@ -30,42 +30,42 @@ model Material {
   maquilaPieces  MaquilaPiece[]
   bodyProfiles   FinishProfile[] @relation("FinishProfileBody")
   frontProfiles  FinishProfile[] @relation("FinishProfileFront")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 }
 
 model Hardware {
-  id             String   @id @default(cuid())
-  name           String   @unique
-  unit           String   @default("Pieza")
+  id             String              @id @default(cuid())
+  name           String              @unique
+  unit           String              @default("Pieza")
   unitCost       Float
   notes          String?
-  active         Boolean  @default(true)
+  active         Boolean             @default(true)
   furnitureItems FurnitureHardware[]
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
 }
 
 model Furniture {
-  id                String   @id @default(cuid())
-  code              String   @unique
+  id                String              @id @default(cuid())
+  code              String              @unique
   name              String
-  category          String   @default("Otro")
-  width             Float    @default(0)
-  height            Float    @default(0)
-  depth             Float    @default(0)
+  category          String              @default("Otro")
+  width             Float               @default(0)
+  height            Float               @default(0)
+  depth             Float               @default(0)
   imageUrl          String?
   notes             String?
-  appliesCountertop Boolean  @default(false)
-  countertopWidthM  Float    @default(0)
-  order             Int      @default(0)
+  appliesCountertop Boolean             @default(false)
+  countertopWidthM  Float               @default(0)
+  order             Int                 @default(0)
   /// false = retirado del catálogo (ya no se ofrece al cotizar; los documentos viejos conservan su copia)
-  active            Boolean  @default(true)
+  active            Boolean             @default(true)
   pieces            Piece[]
   hardwareItems     FurnitureHardware[]
   quotationItems    QuotationItem[]
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 }
 
 model Piece {
@@ -100,96 +100,96 @@ model FurnitureHardware {
 }
 
 model Settings {
-  id                  String    @id @default("default")
-  companyName         String    @default("Nahú Cocinas")
-  companyPhone        String?   @default("322 349 2746")
-  companyEmail        String?   @default("nahucocinas@gmail.com")
-  companyAddress      String?   @default("Boca de Tomates 233, Las Juntas · 48291 Puerto Vallarta, Jal.")
-  saleFactor          Float     @default(6.7)
-  ivaRate             Float     @default(0.16)
-  distributorDiscount Float     @default(0.35)
-  laborPerUnit        Float     @default(0)
-  countertopMultipleM Float     @default(1.2)
-  countertopFactor    Float     @default(4)
-  currency            String    @default("MXN")
-  stalledThresholdDays Int      @default(21)
-  wasteFactorStandard Float     @default(1.0)
-  wasteFactorMaderado Float     @default(1.0)
-  maderadoMaterialId  String?
-  maderadoMaterial    Material? @relation(fields: [maderadoMaterialId], references: [id])
+  id                    String    @id @default("default")
+  companyName           String    @default("Nahú Cocinas")
+  companyPhone          String?   @default("322 349 2746")
+  companyEmail          String?   @default("nahucocinas@gmail.com")
+  companyAddress        String?   @default("Boca de Tomates 233, Las Juntas · 48291 Puerto Vallarta, Jal.")
+  saleFactor            Float     @default(6.7)
+  ivaRate               Float     @default(0.16)
+  distributorDiscount   Float     @default(0.35)
+  laborPerUnit          Float     @default(0)
+  countertopMultipleM   Float     @default(1.2)
+  countertopFactor      Float     @default(4)
+  currency              String    @default("MXN")
+  stalledThresholdDays  Int       @default(21)
+  wasteFactorStandard   Float     @default(1.0)
+  wasteFactorMaderado   Float     @default(1.0)
+  maderadoMaterialId    String?
+  maderadoMaterial      Material? @relation(fields: [maderadoMaterialId], references: [id])
   // Tarifario de maquila: corte por pasada de sierra y encintado por ml (servicio, aparte del material)
-  cutCostPerPass        Float   @default(15)
-  edgeBandServiceCostMl Float   @default(12)
+  cutCostPerPass        Float     @default(15)
+  edgeBandServiceCostMl Float     @default(12)
   // Plazos de entrega estimada en documentos nuevos (días naturales, editables por documento)
-  deliveryDaysCocina    Int     @default(30)
-  deliveryDaysMaquila   Int     @default(7)
+  deliveryDaysCocina    Int       @default(30)
+  deliveryDaysMaquila   Int       @default(7)
   // Portal: pasadas de sierra promedio por tablero para pre-cotizar solicitudes sin despiece
-  avgCutsPerSheet       Float   @default(25)
+  avgCutsPerSheet       Float     @default(25)
   // Parámetros del optimizador de corte (pestaña Optimización)
-  sawKerfMm             Float   @default(4)
-  trimMarginMm          Float   @default(10)
-  edgeBandThicknessMm   Float   @default(1)
-  minRemnantWidthMm     Float   @default(400)
-  minRemnantLengthMm    Float   @default(600)
+  sawKerfMm             Float     @default(4)
+  trimMarginMm          Float     @default(10)
+  edgeBandThicknessMm   Float     @default(1)
+  minRemnantWidthMm     Float     @default(400)
+  minRemnantLengthMm    Float     @default(600)
 }
 
 // Perfil de acabado: define qué materiales usa el cuerpo y los frentes.
 // ids 'BLANCO' y 'MADERADO' son los acabados históricos; el resto son colores de frente.
 model FinishProfile {
-  id               String   @id
-  name             String
-  usePieceMaterials Boolean @default(false) // true (Blanco): cada pieza usa su material del despiece
-  bodyMaterialId   String?
-  bodyMaterial     Material? @relation("FinishProfileBody", fields: [bodyMaterialId], references: [id])
-  frontMaterialId  String?
-  frontMaterial    Material? @relation("FinishProfileFront", fields: [frontMaterialId], references: [id])
-  active           Boolean  @default(true)
-  order            Int      @default(0)
+  id                String    @id
+  name              String
+  usePieceMaterials Boolean   @default(false) // true (Blanco): cada pieza usa su material del despiece
+  bodyMaterialId    String?
+  bodyMaterial      Material? @relation("FinishProfileBody", fields: [bodyMaterialId], references: [id])
+  frontMaterialId   String?
+  frontMaterial     Material? @relation("FinishProfileFront", fields: [frontMaterialId], references: [id])
+  active            Boolean   @default(true)
+  order             Int       @default(0)
 }
 
 model Client {
-  id             String        @id @default(cuid())
-  name           String  // Razon social o nombre de contacto
-  kind           String        @default("PROSPECTO")  // CARPINTERO | DISTRIBUIDOR | FABRICA | PROSPECTO | OTRO
-  stage          String        @default("PROSPECTANDO")  // NUEVO | PROSPECTANDO | CONTACTADO | COTIZADO | NEGOCIACION | GANADO | PERDIDO
-  company        String?
-  phone          String?
-  email          String?
-  address        String?
-  city           String?
-  notes          String?
+  id              String        @id @default(cuid())
+  name            String // Razon social o nombre de contacto
+  kind            String        @default("PROSPECTO") // CARPINTERO | DISTRIBUIDOR | FABRICA | PROSPECTO | OTRO
+  stage           String        @default("PROSPECTANDO") // NUEVO | PROSPECTANDO | CONTACTADO | COTIZADO | NEGOCIACION | GANADO | PERDIDO
+  company         String?
+  phone           String?
+  email           String?
+  address         String?
+  city            String?
+  notes           String?
   /// Descuento % propio (0-100). Null = usar el descuento base de Configuración
   discountPercent Float?
-  lastContactAt  DateTime?
-  nextFollowUpAt DateTime?
-  quotations     Quotation[]
-  interactions   Interaction[]
+  lastContactAt   DateTime?
+  nextFollowUpAt  DateTime?
+  quotations      Quotation[]
+  interactions    Interaction[]
   /// Cuenta del portal del cliente (1:1; solo para clientes con acceso al portal)
-  portalUser     User?
+  portalUser      User?
   /// Clientes finales de un distribuidor (nunca se mezclan con los clientes de la fábrica)
-  endCustomers   EndCustomer[]
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  endCustomers    EndCustomer[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 }
 
 // Usuarios de la app interna (ADMIN | TIENDA) y del portal (CLIENTE | DISTRIBUIDOR). Mono-empresa: sin tenant.
 model User {
-  id           String   @id @default(cuid())
+  id                 String   @id @default(cuid())
   /// Login interno; opcional para cuentas CLIENTE (login por teléfono)
-  email        String?  @unique
+  email              String?  @unique
   /// Login de clientes del portal, normalizado a solo dígitos (teléfono de la ficha CRM)
-  phone        String?  @unique
-  name         String
-  passwordHash String
-  role         String   @default("TIENDA") // ADMIN | TIENDA | CLIENTE | DISTRIBUIDOR
-  active       Boolean  @default(true)
+  phone              String?  @unique
+  name               String
+  passwordHash       String
+  role               String   @default("TIENDA") // ADMIN | TIENDA | CLIENTE | DISTRIBUIDOR
+  active             Boolean  @default(true)
   /// Contraseña temporal asignada por la tienda: el portal exige cambiarla al entrar
-  mustChangePassword Boolean @default(false)
+  mustChangePassword Boolean  @default(false)
   /// Solo CLIENTE y DISTRIBUIDOR: vínculo 1:1 con la ficha CRM; sus documentos se filtran por clientId
-  clientId     String?  @unique
-  client       Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  clientId           String?  @unique
+  client             Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 // Cliente final del distribuidor. Pertenece a la ficha CRM del distribuidor (kind DISTRIBUIDOR)
@@ -215,94 +215,110 @@ model EndCustomer {
 }
 
 model Interaction {
-  id          String   @id @default(cuid())
-  clientId    String
-  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  type        String   @default("NOTA")  // LLAMADA | WHATSAPP | EMAIL | VISITA | COTIZACION | NOTA
-  subject     String?
-  content     String
-  occurredAt  DateTime @default(now())
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  type       String   @default("NOTA") // LLAMADA | WHATSAPP | EMAIL | VISITA | COTIZACION | NOTA
+  subject    String?
+  content    String
+  occurredAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 }
 
 model Quotation {
-  id                   String     @id @default(cuid())
-  folio                String     @unique
+  id                    String               @id @default(cuid())
+  folio                 String               @unique
   /// Tipo de documento: MUEBLE (cocina armada) | MAQUILA (servicio a carpinteros)
-  kind                 String     @default("MUEBLE")
+  kind                  String               @default("MUEBLE")
   /// Origen: TIENDA (app interna) | PORTAL (solicitud del cliente) | DISTRIBUIDOR (proyecto de su portal)
-  source               String     @default("TIENDA")
-  clientId             String?
-  client               Client?    @relation(fields: [clientId], references: [id])
-  clientName           String
-  clientPhone          String?
-  clientEmail          String?
-  title                String?
-  orderCode            String?    @unique
-  notes                String?
-  finish               String     @default("BLANCO")
-  countertopMaterialId String?
-  countertopMaterial   Material?  @relation(fields: [countertopMaterialId], references: [id])
-  applyDistributor     Boolean    @default(false)
-  countertopMlOverride Float?
-  factorSnapshot       Float      @default(6.7)
-  laborSnapshot        Float      @default(0)
-  distributorSnapshot  Float?
+  source                String               @default("TIENDA")
+  clientId              String?
+  client                Client?              @relation(fields: [clientId], references: [id])
+  clientName            String
+  clientPhone           String?
+  clientEmail           String?
+  title                 String?
+  orderCode             String?              @unique
+  notes                 String?
+  finish                String               @default("BLANCO")
+  countertopMaterialId  String?
+  countertopMaterial    Material?            @relation(fields: [countertopMaterialId], references: [id])
+  applyDistributor      Boolean              @default(false)
+  countertopMlOverride  Float?
+  factorSnapshot        Float                @default(6.7)
+  laborSnapshot         Float                @default(0)
+  distributorSnapshot   Float?
   /// Revisión actual del documento (pedidos incrementan al editarse)
-  rev                  Int        @default(1)
-  revisions            QuotationRevision[]
-  status               String     @default("BORRADOR")
-  furnitureCost        Float      @default(0)
-  furnitureSale        Float      @default(0)
-  countertopMl         Float      @default(0)
-  countertopCost       Float      @default(0)
-  countertopSale       Float      @default(0)
-  ivaAmount            Float      @default(0)
-  totalWithIva         Float      @default(0)
-  distributorFurniture Float      @default(0)
-  distributorCountertop Float     @default(0)
-  distributorIva       Float      @default(0)
-  distributorTotal     Float      @default(0)
+  rev                   Int                  @default(1)
+  revisions             QuotationRevision[]
+  status                String               @default("BORRADOR")
+  furnitureCost         Float                @default(0)
+  furnitureSale         Float                @default(0)
+  countertopMl          Float                @default(0)
+  countertopCost        Float                @default(0)
+  countertopSale        Float                @default(0)
+  ivaAmount             Float                @default(0)
+  totalWithIva          Float                @default(0)
+  distributorFurniture  Float                @default(0)
+  distributorCountertop Float                @default(0)
+  distributorIva        Float                @default(0)
+  distributorTotal      Float                @default(0)
   // ----- Resumen maquila (0 en documentos MUEBLE) -----
   /// Pasadas de sierra capturadas en el apartado de servicios
-  cutQty               Int        @default(0)
+  cutQty                Int                  @default(0)
   /// true = cutQty es estimado (Σ hojas × promedio); la tienda lo reemplaza por pasadas reales
-  cutsEstimated        Boolean    @default(false)
+  cutsEstimated         Boolean              @default(false)
   /// true = hojas por material derivadas del despiece; la tienda las ajusta tras optimizar en máquina
-  sheetsEstimated      Boolean    @default(false)
+  sheetsEstimated       Boolean              @default(false)
   /// Snapshot $/pasada al cotizar
-  cutUnitCost          Float      @default(0)
+  cutUnitCost           Float                @default(0)
   /// Σ metros de cintilla de todas las líneas (base del encintado)
-  edgeBandMl           Float      @default(0)
+  edgeBandMl            Float                @default(0)
   /// Snapshot $/ml del servicio de encintado
-  edgeBandUnitCost     Float      @default(0)
-  materialsTotal       Float      @default(0)
-  servicesTotal        Float      @default(0)
+  edgeBandUnitCost      Float                @default(0)
+  materialsTotal        Float                @default(0)
+  servicesTotal         Float                @default(0)
   /// Fecha estimada de entrega (default por tipo: 7 días maquila / 30 cocinas; editable por documento)
-  estimatedDeliveryAt  DateTime?
+  estimatedDeliveryAt   DateTime?
   // ----- Proyecto de distribuidor (solo source DISTRIBUIDOR; clientId es el distribuidor) -----
   /// Cliente final del distribuidor (el nombre/contacto del documento va en clientName/Phone/Email)
-  endCustomerId    String?
-  endCustomer      EndCustomer? @relation(fields: [endCustomerId], references: [id], onDelete: SetNull)
+  endCustomerId         String?
+  endCustomer           EndCustomer?         @relation(fields: [endCustomerId], references: [id], onDelete: SetNull)
   /// Ajuste del distribuidor sobre el precio de lista para su cliente (0.10 = +10 %)
-  customerMarkup   Float      @default(0)
+  customerMarkup        Float                @default(0)
   /// Precio a cliente final = lista × (1 + ajuste): subtotal sin IVA, IVA y total
-  customerSubtotal Float?
-  customerIva      Float?
-  customerTotal    Float?
+  customerSubtotal      Float?
+  customerIva           Float?
+  customerTotal         Float?
   /// Hitos del proyecto: envío al cliente final, venta registrada, rechazo de fábrica, instalación
-  sentAt           DateTime?
-  submittedAt      DateTime?
-  rejectedAt       DateTime?
-  rejectReason     String?
-  cancelReason     String?
-  installedAt      DateTime?
-  items                QuotationItem[]
-  maquilaLines         MaquilaLine[]
-  maquilaPieces        MaquilaPiece[]
-  cutPlans             CutPlan[]
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
+  sentAt                DateTime?
+  submittedAt           DateTime?
+  rejectedAt            DateTime?
+  rejectReason          String?
+  cancelReason          String?
+  installedAt           DateTime?
+  items                 QuotationItem[]
+  maquilaLines          MaquilaLine[]
+  maquilaPieces         MaquilaPiece[]
+  cutPlans              CutPlan[]
+  statusLogs            QuotationStatusLog[]
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+}
+
+/// Bitácora de cambios de estado de un documento (quién, de qué a qué, cuándo)
+model QuotationStatusLog {
+  id          String    @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  fromStatus  String?
+  toStatus    String
+  /// Nombre de quien hizo el cambio (copia, por si la cuenta se borra después)
+  byName      String?
+  userId      String?
+  createdAt   DateTime  @default(now())
+
+  @@index([quotationId, createdAt])
 }
 
 // Plan de corte optimizado (guillotina) de un documento: hojas, layout,
@@ -351,19 +367,19 @@ model QuotationRevision {
 }
 
 model QuotationItem {
-  id          String    @id @default(cuid())
-  quotationId String
-  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  furnitureId String?
-  furniture   Furniture? @relation(fields: [furnitureId], references: [id])
-  qty         Int       @default(1)
-  code        String
-  name        String
-  width       Float     @default(0)
-  height      Float     @default(0)
-  depth       Float     @default(0)
-  unitCost    Float     @default(0)
-  unitPrice   Float     @default(0)
+  id           String     @id @default(cuid())
+  quotationId  String
+  quotation    Quotation  @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  furnitureId  String?
+  furniture    Furniture? @relation(fields: [furnitureId], references: [id])
+  qty          Int        @default(1)
+  code         String
+  name         String
+  width        Float      @default(0)
+  height       Float      @default(0)
+  depth        Float      @default(0)
+  unitCost     Float      @default(0)
+  unitPrice    Float      @default(0)
   /// Copia del despiece y herrajes con que se cotizó (ItemSnapshot de lib/server/quotation-snapshot.ts).
   /// Producción la usa en vez del catálogo vivo; null en documentos anteriores a la copia.
   snapshotJson String?

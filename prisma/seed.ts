@@ -29,6 +29,10 @@ interface SeedData {
 }
 
 async function main() {
+  // Este seed borra TODA la base: nunca sobre la base operativa (db/custom.db) salvo que se pida explícitamente
+  if (/db\/custom\.db/.test(process.env.DATABASE_URL ?? '') && process.env.ALLOW_SEED_CUSTOM_DB !== '1') {
+    throw new Error('El seed borra la base completa: no se corre sobre db/custom.db (usa una copia o una base temporal)');
+  }
   const raw = fs.readFileSync(path.join(__dirname, 'seed-data.json'), 'utf-8');
   const data: SeedData = JSON.parse(raw);
 

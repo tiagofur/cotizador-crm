@@ -17,7 +17,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore, settingsLike } from '@/lib/store';
-import { computeMaquilaTotals, planFromPieces, type MaquilaLineLike, type MaquilaPieceLike } from '@/lib/maquila-pricing';
+import {
+  computeMaquilaTotals,
+  frozenMaterialCosts,
+  planFromPieces,
+  withFrozenCosts,
+  type MaquilaLineLike,
+  type MaquilaPieceLike,
+} from '@/lib/maquila-pricing';
 import type { QuotationInput, ClientDTO, MaterialDTO } from '@/lib/types';
 import { money, num, formatDate } from '@/lib/format';
 import { toast } from 'sonner';
@@ -108,6 +115,8 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
   const [cutQty, setCutQty] = useState('');
   const [cutRateStr, setCutRateStr] = useState('');
   const [bandRateStr, setBandRateStr] = useState('');
+  /** Al editar: conservar el costo guardado de hoja y cintilla (default) o recotizar con el catálogo de hoy */
+  const [pricingMode, setPricingMode] = useState<'keep' | 'current'>('keep');
   const [ratesOpen, setRatesOpen] = useState(false);
 
   const [saving, setSaving] = useState(false);
@@ -152,6 +161,19 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     return map;
   }, [catalog]);
 
+  /* Costos guardados del documento que se edita: cada material que ya traía conserva su precio */
+  const frozenCosts = useMemo(
+    () => (editingQuotation?.kind === 'MAQUILA' ? frozenMaterialCosts(editingQuotation.maquilaLines) : null),
+    [editingQuotation]
+  );
+  const keptMaterialById = useMemo(() => {
+    if (!frozenCosts) return materialById;
+    const map: Record<string, MaterialDTO> = {};
+    for (const [id, m] of Object.entries(materialById)) map[id] = withFrozenCosts(m, frozenCosts);
+    return map;
+  }, [materialById, frozenCosts]);
+  const pricedMaterialById = pricingMode === 'keep' ? keptMaterialById : materialById;
+
   const filteredMaterials = useMemo(() => {
     const q = norm(search.trim());
     if (!q) return boardMaterials;
@@ -172,6 +194,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     setNotes(eq.notes ?? '');
     setCutRateStr(String(eq.cutUnitCost));
     setBandRateStr(String(eq.edgeBandUnitCost));
+    setPricingMode('keep');
 
     // Las líneas derivadas/estimadas se hidratan SIEMPRE: al cambiar a Tableros
     // la tienda encuentra las hojas estimadas precargadas y solo ajusta a las reales
@@ -254,17 +277,17 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
       bandL2: p.bandL2,
       bandA1: p.bandA1,
       bandA2: p.bandA2,
-      material: p.materialId ? materialById[p.materialId] ?? null : null,
+      material: p.materialId ? pricedMaterialById[p.materialId] ?? null : null,
     }));
     return planFromPieces(pieceLikes, {
       wasteFactorStandard: settings.wasteFactorStandard,
       wasteFactorMaderado: settings.wasteFactorMaderado,
       avgCutsPerSheet: catalog?.settings.avgCutsPerSheet ?? 0,
     });
-  }, [mode, pieces, materialById, catalog]);
+  }, [mode, pieces, pricedMaterialById, catalog]);
 
   /* ----- totales en vivo ----- */
-  const totals = useMemo(() => {
+  const totalsWith = (mats: Record<string, MaterialDTO>) => {
     const settings = settingsLike(catalog);
     const parsedCut = Number(cutRateStr.replace(',', '.'));
     const parsedBand = Number(bandRateStr.replace(',', '.'));
@@ -275,16 +298,16 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
         materialId: m.materialId,
         sheetsQty: m.sheetsQty,
         edgeBandMl: m.edgeBandMl,
-        material: m.material,
+        material: mats[m.materialId] ?? m.material,
       }));
     } else {
       maquilaLines = lines
-        .filter((l) => materialById[l.materialId])
+        .filter((l) => mats[l.materialId])
         .map((l) => ({
           materialId: l.materialId,
           sheetsQty: parsePositive(l.sheets),
           edgeBandMl: parsePositive(l.ml),
-          material: materialById[l.materialId],
+          material: mats[l.materialId],
         }));
     }
 
@@ -297,7 +320,16 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
         Number.isFinite(parsedBand) && parsedBand >= 0 ? parsedBand : (settings.edgeBandServiceCostMl ?? 0),
       ivaRate: settings.ivaRate,
     });
-  }, [catalog, mode, lines, plan, materialById, cutQty, cutRateStr, bandRateStr]);
+  };
+  const totals = useMemo(
+    () => totalsWith(pricedMaterialById),
+    [catalog, mode, lines, plan, pricedMaterialById, cutQty, cutRateStr, bandRateStr]
+  );
+  /** Diferencia entre recotizar con el catálogo de hoy y conservar los costos guardados */
+  const priceDiff = useMemo(
+    () => (frozenCosts ? totalsWith(materialById).totalWithIva - totalsWith(keptMaterialById).totalWithIva : 0),
+    [catalog, mode, lines, plan, materialById, keptMaterialById, frozenCosts, cutQty, cutRateStr, bandRateStr]
+  );
 
   const settings = settingsLike(catalog);
   const ivaPct = settings.ivaRate * 100;
@@ -381,6 +413,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     setClientEmail('');
     setNotes('');
     setExtraOpen(false);
+    setPricingMode('keep');
     if (catalog) {
       setCutRateStr(String(catalog.settings.cutCostPerPass ?? 0));
       setBandRateStr(String(catalog.settings.edgeBandServiceCostMl ?? 0));
@@ -436,6 +469,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
             }),
         cutCostPerPass: parsePositive(cutRateStr),
         edgeBandServiceCostMl: parsePositive(bandRateStr),
+        ...(editingQuotation ? { pricing: pricingMode } : {}),
       };
       const isEdit = !!editingQuotation;
       const res = await fetch(isEdit ? `/api/quotations/${editingQuotation.id}` : '/api/quotations', {
@@ -486,6 +520,24 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
                 : editingQuotation.folio}
             </strong>
             {editingQuotation.orderCode && ' — al guardar se creará una revisión'}
+          </p>
+          <p className="basis-full text-xs text-amber-800 order-last">
+            {Math.abs(priceDiff) < 0.005
+              ? 'Se conserva el precio guardado de cada tablero y cintilla; un material nuevo toma el precio de hoy.'
+              : pricingMode === 'keep'
+                ? `Se conservan los precios guardados de tableros y cintilla. Con los precios de hoy el total cambiaría ${priceDiff > 0 ? '+' : '−'}${money(Math.abs(priceDiff))}.`
+                : `Recotizando tableros y cintilla con los precios de hoy (${priceDiff > 0 ? '+' : '−'}${money(Math.abs(priceDiff))} frente a lo guardado).`}
+            {Math.abs(priceDiff) >= 0.005 && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 pl-2 text-xs text-amber-900 underline"
+                onClick={() => setPricingMode(pricingMode === 'keep' ? 'current' : 'keep')}
+              >
+                {pricingMode === 'keep' ? 'Actualizar a precios de hoy' : 'Conservar precios guardados'}
+              </Button>
+            )}
           </p>
           <Button
             type="button"
@@ -909,7 +961,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
             ) : (
               <div className="divide-y divide-stone-100">
                 {lines.map((l, li) => {
-                  const m = materialById[l.materialId];
+                  const m = pricedMaterialById[l.materialId];
                   const per = totals.perLine[li];
                   if (!m || !per) return null;
                   return (

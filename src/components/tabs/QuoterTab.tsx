@@ -19,6 +19,7 @@ import {
   computeQuoteTotals,
 } from '@/lib/store';
 import type { Finish, FurnitureDTO, QuotationInput, ClientDTO } from '@/lib/types';
+import { frozenQuotePrices } from '@/lib/pricing';
 import { money, num, formatDate } from '@/lib/format';
 import { toast } from 'sonner';
 import {
@@ -90,6 +91,8 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   const [factorStr, setFactorStr] = useState('');
   const [laborStr, setLaborStr] = useState('');
   const [applyDistributor, setApplyDistributor] = useState(false);
+  /** Al editar: conservar los precios guardados (default) o recotizar con el catálogo de hoy */
+  const [pricingMode, setPricingMode] = useState<'keep' | 'current'>('keep');
 
   const [title, setTitle] = useState('');
 
@@ -181,6 +184,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     setFactorStr(String(eq.factorSnapshot));
     setLaborStr(String(eq.laborSnapshot));
     setApplyDistributor(eq.applyDistributor);
+    setPricingMode('keep');
     const lines: CartLine[] = [];
     let dropped = 0;
     for (const it of eq.items) {
@@ -225,7 +229,15 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   );
 
   /* ----- totales en vivo ----- */
-  const totals = useMemo(() => {
+  // Precios guardados del documento que se edita (mismo acabado); null en documentos nuevos
+  const frozen = useMemo(
+    () =>
+      editingQuotation && editingQuotation.kind !== 'MAQUILA'
+        ? frozenQuotePrices(editingQuotation, effectiveFinish)
+        : null,
+    [editingQuotation, effectiveFinish]
+  );
+  const computeWith = (useFrozen: boolean) => {
     const settings = settingsLike(catalog);
     const profile = profileOf(catalog, effectiveFinish);
     const countertop =
@@ -236,10 +248,15 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     const override = overrideStr.trim() !== '' && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     const factorNum = Number(factorStr);
     const laborNum = Number(laborStr);
+    const fz = useFrozen ? frozen : null;
     return computeQuoteTotals({
       items: cart
         .filter((c) => furnitureById[c.furnitureId])
-        .map((c) => ({ furniture: toFurnitureLike(furnitureById[c.furnitureId]), qty: c.qty })),
+        .map((c) => ({
+          furniture: toFurnitureLike(furnitureById[c.furnitureId]),
+          qty: c.qty,
+          frozen: fz?.byFurniture.get(c.furnitureId) ?? null,
+        })),
       profile,
       countertop,
       countertopMlOverride: override,
@@ -249,8 +266,23 @@ export default function QuoterTab({ onNavigate }: TabProps) {
       distributorDiscount: effectiveDiscount,
       countertopFactor: settings.countertopFactor,
       countertopMultipleM: settings.countertopMultipleM,
+      frozenCountertop: fz?.countertop ?? null,
     });
-  }, [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount]);
+  };
+  const totals = useMemo(
+    () => computeWith(pricingMode === 'keep'),
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen, pricingMode]
+  );
+  /** Total con el catálogo de hoy, para mostrar cuánto cambiaría al recotizar */
+  const currentTotals = useMemo(
+    () => (frozen ? computeWith(false) : null),
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen]
+  );
+  const keptTotals = useMemo(
+    () => (frozen ? computeWith(true) : null),
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen]
+  );
+  const priceDiff = currentTotals && keptTotals ? currentTotals.totalWithIva - keptTotals.totalWithIva : 0;
 
   const countertop = useMemo(
     () =>
@@ -312,6 +344,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     setOverrideStr('');
     setApplyDistributor(false);
     setExtraOpen(false);
+    setPricingMode('keep');
   }
 
   async function handleSave() {
@@ -341,6 +374,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
         laborPerUnit:
           Number.isFinite(parsedLabor) && parsedLabor >= 0 ? parsedLabor : undefined,
         items: cart.map((c) => ({ furnitureId: c.furnitureId, qty: c.qty })),
+        ...(editingQuotation ? { pricing: pricingMode } : {}),
       };
       const isEdit = !!editingQuotation;
       const res = await fetch(isEdit ? `/api/quotations/${editingQuotation.id}` : '/api/quotations', {
@@ -391,6 +425,26 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 : editingQuotation.folio}
             </strong>
             {editingQuotation.orderCode && ' — al guardar se creará una revisión'}
+          </p>
+          <p className="basis-full text-xs text-amber-800 order-last">
+            {!frozen
+              ? 'Cambiaste el acabado: todas las partidas se recotizan con los precios de hoy.'
+              : Math.abs(priceDiff) < 0.005
+                ? 'Se conservan los precios guardados; los muebles que agregues toman el precio de hoy.'
+                : pricingMode === 'keep'
+                  ? `Se conservan los precios guardados. Con los precios de hoy el total sería ${money(currentTotals!.totalWithIva)} (${priceDiff > 0 ? '+' : '−'}${money(Math.abs(priceDiff))}).`
+                  : `Recotizando con los precios de hoy: ${priceDiff > 0 ? '+' : '−'}${money(Math.abs(priceDiff))} frente a los precios guardados (${money(keptTotals!.totalWithIva)}).`}
+            {frozen && Math.abs(priceDiff) >= 0.005 && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 pl-2 text-xs text-amber-900 underline"
+                onClick={() => setPricingMode(pricingMode === 'keep' ? 'current' : 'keep')}
+              >
+                {pricingMode === 'keep' ? 'Actualizar a precios de hoy' : 'Conservar precios guardados'}
+              </Button>
+            )}
           </p>
           <Button
             type="button"
@@ -990,7 +1044,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               <div className="flex justify-between text-sm py-1">
                 <span className="text-stone-500 truncate mr-2" title={countertop.name}>
                   Cubierta {countertop.name} · {num(totals.countertopMlBillable)} m ×{' '}
-                  {money(countertop.costPerMl || 0)}
+                  {money(totals.countertopMlBillable > 0 ? totals.countertopCost / totals.countertopMlBillable : countertop.costPerMl || 0)}
                 </span>
                 <span className="tabular-nums shrink-0 font-semibold">
                   {money(totals.countertopSale)}

@@ -287,12 +287,22 @@ export default function QuotesTab({ onNavigate }: TabProps) {
 
   async function updateStatus(qt: QuotationDTO, status: QuotationStatus) {
     if (qt.status === status) return;
+    // Devolver una entrega a producción exige el motivo; queda en la bitácora del documento
+    let reason: string | undefined;
+    if (qt.status === 'ENTREGADA' && status === 'PRODUCCION') {
+      const answer = window.prompt(`¿Por qué se devuelve ${qt.folio} a producción? (queda en la bitácora)`);
+      if (!answer?.trim()) {
+        toast.error('Escribe el motivo para devolver a producción');
+        return;
+      }
+      reason = answer.trim();
+    }
     setUpdatingId(qt.id);
     try {
       const res = await fetch(`/api/quotations/${qt.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...(reason ? { reason } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {

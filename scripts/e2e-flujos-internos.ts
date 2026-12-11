@@ -260,7 +260,7 @@ async function main() {
     const pCancel = await patchQuotation(send('PATCH', `/api/quotations/${pId}`, adminCookie, { status: 'CANCELADA' }), P(pId));
     check(pCancel.status === 200, 'la solicitud sí se puede cancelar (200)');
     const pRevive = await patchQuotation(send('PATCH', `/api/quotations/${pId}`, adminCookie, { status: 'SOLICITUD' }), P(pId));
-    check(pRevive.status === 200, 'una solicitud del portal puede volver a Solicitud (200)');
+    check(pRevive.status === 400, 'una solicitud cancelada no vuelve a Solicitud: se cancela de forma definitiva (400)');
 
     /* ---------- 4. Maquila de tienda: pedido directo y duplicado con despiece ---------- */
     const carpintero = await newClient(`ZZ-E2E Carpintero ${stamp}`, 'CARPINTERO');

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import type { QuotationStatus } from '@/lib/types';
-import { statusChangeProblem } from '@/lib/quotation-status';
+import { reasonProblem, statusChangeProblem } from '@/lib/quotation-status';
 import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, type QuotationCreateInput } from '@/lib/server/queries';
 import { existingRefs, quotationInputProblem } from '@/lib/server/quotation-input';
 import { syncLastContact } from '@/lib/server/crm';
@@ -53,6 +53,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // Los estados válidos dependen del documento (pedido o cotización, y su origen): misma regla
     // que usa la pantalla para armar su lista
     let fromStatus: string | null = null;
+    let statusReason: string | null = null;
     if (body.status !== undefined) {
       const current = await db.quotation.findUnique({
         where: { id },
@@ -69,15 +70,19 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         body.status as QuotationStatus
       );
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      const reasonText = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+      const missing = reasonProblem(current.status, body.status, reasonText);
+      if (missing) return NextResponse.json({ error: missing }, { status: 400 });
       data.status = body.status;
       fromStatus = current.status;
+      statusReason = reasonText || null;
     }
     // Un cambio de estado queda en la bitácora, en la misma transacción que el cambio
     const statusChanged = fromStatus !== null && fromStatus !== data.status;
     const user = statusChanged ? await getAuthUser(req) : null;
     const [quotation] = await db.$transaction([
       db.quotation.update({ where: { id }, data, include: quotationInclude }),
-      ...(statusChanged ? [statusLogCreate(id, fromStatus, String(data.status), user)] : []),
+      ...(statusChanged ? [statusLogCreate(id, fromStatus, String(data.status), user, statusReason)] : []),
     ]);
     return NextResponse.json(quotation);
   } catch {

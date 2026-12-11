@@ -44,9 +44,22 @@ export function statusChangeProblem(
     }
     return `Un ${current.orderCode ? 'pedido' : 'cotización'} no puede tener ese estado`;
   }
+  // Cancelar es definitivo: un documento cancelado no vuelve a moverse (se crea uno nuevo)
+  if (current.status === 'CANCELADA' && next !== 'CANCELADA') {
+    return 'Un documento cancelado no se reabre: crea uno nuevo para retomar el trabajo';
+  }
   // La pre-cotización del portal no se formaliza con cortes estimados
   if (current.cutsEstimated && !['SOLICITUD', 'CANCELADA', 'RECHAZADA'].includes(next)) {
     return 'La solicitud tiene cortes estimados: captura las pasadas de sierra reales antes de enviarla';
+  }
+  return null;
+}
+
+/** Devolver una entrega a producción exige escribir el motivo, que queda en la bitácora.
+ *  Devuelve el aviso si falta; null si el cambio no necesita motivo o ya lo trae. */
+export function reasonProblem(from: string, to: string, reason: string | null | undefined): string | null {
+  if (from === 'ENTREGADA' && to === 'PRODUCCION' && !reason?.trim()) {
+    return 'Para devolver una entrega a producción escribe el motivo';
   }
   return null;
 }

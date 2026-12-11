@@ -70,3 +70,6 @@ jobs:
 
       - name: E2E de vencimientos de pago
         run: bun scripts/e2e-vencimientos.ts
+
+      - name: E2E de entregas
+        run: bun scripts/e2e-entregas.ts

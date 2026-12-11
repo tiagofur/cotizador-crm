@@ -131,6 +131,10 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     if (await db.payment.count({ where: { quotationId: id } })) {
       return NextResponse.json({ error: 'Este pedido tiene cobros registrados: cancélalo en lugar de borrarlo' }, { status: 409 });
     }
+    // Igual con las entregas: lo que ya se entregó no se borra con el pedido
+    if (await db.delivery.count({ where: { quotationId: id } })) {
+      return NextResponse.json({ error: 'Este pedido tiene entregas registradas: cancélalo en lugar de borrarlo' }, { status: 409 });
+    }
     await db.$transaction(async (tx) => {
       await tx.quotation.delete({ where: { id } });
       // La nota que el documento dejó en el historial de su cliente del CRM se va con él:

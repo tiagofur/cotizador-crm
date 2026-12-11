@@ -29,7 +29,9 @@ export function pdfLogoPath(): string {
 /** Banda del pie (café del folleto) con los datos de quien emite el documento */
 export function drawPdfFooter(
   doc: PDFKit.PDFDocument,
-  issuer: { name: string; phone: string | null; email: string | null; address: string | null }
+  issuer: { name: string; phone: string | null; email: string | null; address: string | null },
+  /** Leyenda a la derecha del pie; por omisión la de los documentos con precios. Vacía = sin leyenda */
+  note: string = 'Precios en pesos mexicanos (MXN)'
 ) {
   const left = 40;
   const right = 555.28;
@@ -42,8 +44,10 @@ export function drawPdfFooter(
     .text(issuer.name, left, footY + 8, { width: 260, lineBreak: false, ellipsis: true, height: 10 });
   doc.font('Helvetica').fontSize(7.5).fillColor('#e6d8b8')
     .text(contact || '¡Con gusto te atendemos!', left, footY + 22, { width: 380, lineBreak: false, ellipsis: true, height: 10 });
-  doc.font('Helvetica').fontSize(7.5).fillColor('#e6d8b8')
-    .text('Precios en pesos mexicanos (MXN)', right, footY + 22, { width: 0, align: 'right', lineBreak: false });
+  if (note) {
+    doc.font('Helvetica').fontSize(7.5).fillColor('#e6d8b8')
+      .text(note, right, footY + 22, { width: 0, align: 'right', lineBreak: false });
+  }
   doc.font('Helvetica').fontSize(6.5).fillColor('#c9ab6f')
     .text(issuer.address || '', left, footY + 34, { width: pageWidth, lineBreak: false, ellipsis: true, height: 8 });
 }

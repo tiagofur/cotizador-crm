@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { db } from '@/lib/db';
 import { getSettings, getFinishProfile } from '@/lib/server/queries';
+import { round2 } from '@/lib/num';
 import { PDF_BRAND as BRAND, pdfDate as fmtDate, pdfMoney as money } from '@/lib/server/pdf-brand';
 
 type Params = { params: Promise<{ id: string }> };
@@ -26,8 +27,8 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
   title: string | null; orderCode: string | null;
   finish: string; finishLabel: string; notes: string | null; showPrices: boolean;
   items: { qty: number; code: string; name: string; width: number; height: number; depth: number; unitPrice: number }[];
-  factor: number; ivaRate: number; discount: number;
-  furnitureSale: number; countertopName: string | null; countertopMl: number; countertopCost: number; countertopSale: number;
+  ivaRate: number; discount: number;
+  furnitureSale: number; countertopName: string | null; countertopMl: number; countertopSale: number;
   subtotal: number; ivaAmount: number; total: number;
   applyDistributor: boolean; distributorFurniture: number; distributorCountertop: number; distributorIva: number; distributorTotal: number;
   /** Pedido de distribuidor: el destinatario es el distribuidor y solo se le muestra su precio */
@@ -175,7 +176,8 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
     doc.font('Helvetica-Bold').fontSize(8.5).fillColor(BRAND.goldDark);
     if (showPrices) {
       doc.text(
-        `Cubierta ${data.countertopName}: ${data.countertopMl.toFixed(2)} m × ${money(data.countertopCost / Math.max(data.countertopMl, 0.01))}/ML  ·  Venta: ${money(data.countertopSale)}`,
+        // Precio de venta por metro, nunca el costo: el PDF lo recibe el cliente
+        `Cubierta ${data.countertopName}: ${data.countertopMl.toFixed(2)} m × ${money(data.countertopSale / Math.max(data.countertopMl, 0.01))}/ML  ·  ${money(data.countertopSale)}`,
         left, y, { width: pageWidth }
       );
     } else {
@@ -236,7 +238,7 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
     data.distributorOnly
       ? 'Precio de distribuidor. Precios en pesos mexicanos (MXN).'
       : showPrices
-        ? `Precios calculados con factor ${data.factor.toFixed(2)} sobre costos de materiales y herrajes. Precios en pesos mexicanos (MXN).`
+        ? 'Precios en pesos mexicanos (MXN).'
         : 'Presentación de muebles sin precios. Precios en pesos mexicanos (MXN).',
   ].filter(Boolean) as string[];
   notes.slice(0, 2).forEach((n, i) => {
@@ -462,7 +464,7 @@ function buildMaquilaPdf(doc: PDFKit.PDFDocument, data: {
       doc.font('Helvetica').fontSize(8.5).text(money(ln.unitBandCostMl), x, y + 9, { width: colBandCost - 4, align: 'right' });
       x += colBandCost;
       doc.font('Helvetica-Bold').fontSize(8.5)
-        .text(money(ln.sheetsQty * ln.unitSheetCost + ln.edgeBandMl * ln.unitBandCostMl), x, y + 9, { width: colTotal - 4, align: 'right' });
+        .text(money(round2(ln.sheetsQty * ln.unitSheetCost) + round2(ln.edgeBandMl * ln.unitBandCostMl)), x, y + 9, { width: colTotal - 4, align: 'right' });
     }
     y += rowH;
   }
@@ -558,8 +560,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
-    const sheetsTotal = qMaquila.maquilaLines.reduce((a, l) => a + l.sheetsQty * l.unitSheetCost, 0);
-    const cutTotal = qMaquila.cutQty * qMaquila.cutUnitCost;
+    const sheetsTotal = round2(qMaquila.maquilaLines.reduce((a, l) => a + round2(l.sheetsQty * l.unitSheetCost), 0));
+    const cutTotal = round2(qMaquila.cutQty * qMaquila.cutUnitCost);
 
     buildMaquilaPdf(doc, {
       company: settings,
@@ -658,13 +660,11 @@ export async function GET(req: NextRequest, { params }: Params) {
       qty: i.qty, code: i.code, name: i.name,
       width: i.width, height: i.height, depth: i.depth, unitPrice: i.unitPrice * keep,
     })),
-    factor: q.factorSnapshot,
     ivaRate: subtotal > 0 ? q.ivaAmount / subtotal : 0.16,
     discount,
     furnitureSale: q.furnitureSale * keep,
     countertopName: q.countertopMaterial?.name ?? null,
     countertopMl: q.countertopMl,
-    countertopCost: q.countertopSale * keep,
     countertopSale: isDistributor ? q.distributorCountertop : q.countertopSale,
     subtotal: subtotal * keep,
     ivaAmount: isDistributor ? q.distributorIva : q.ivaAmount,

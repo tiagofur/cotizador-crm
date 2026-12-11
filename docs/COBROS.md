@@ -43,6 +43,10 @@ Roles ADMIN y TIENDA.
 | GET | `/api/quotations/[id]/payments` | Movimientos (más recientes primero, con la marca `reversed`) y saldo |
 | POST | `/api/quotations/[id]/payments` | Registra un cobro: `{ amount, method, paidAt?, reference?, note?, idempotencyKey? }` |
 | POST | `/api/quotations/[id]/payments/[paymentId]/reverse` | Revierte un cobro: `{ reason, paidAt? }` (la fecha de la reversa; por omisión, ahora) |
+| GET | `/api/quotations/[id]/dues` | Vencimientos de pago del pedido con su estado calculado |
+| POST | `/api/quotations/[id]/dues` | Agrega un vencimiento: `{ dueDate: 'aaaa-mm-dd', amount, note? }` |
+| PUT / DELETE | `/api/quotations/[id]/dues/[dueId]` | Corrige o quita un vencimiento |
+| GET | `/api/payments/overdue` | Pedidos con importe vencido (excluye cancelados) |
 | GET | `/api/payments/report` | Reporte por periodo y cliente: `?from=aaaa-mm-dd&to=aaaa-mm-dd&clientId=…`; con `&format=xlsx` descarga el Excel |
 
 ## Reporte de cobros (pestaña «Cobros»)
@@ -52,13 +56,23 @@ Roles ADMIN y TIENDA.
 - **Excel:** hoja RESUMEN (totales, por medio, por cliente) y hoja MOVIMIENTOS (una fila por movimiento; las reversas van en negativo, así la columna Importe suma el neto).
 - **No es un saldo:** el reporte dice cuánto entró en el periodo, no cuánto debe cada cliente (eso es el saldo de cada pedido, arriba).
 
+## Vencimientos de pago
+Las fechas en que el cliente se comprometió a pagar: cada vencimiento es **una parte del total con su fecha límite**.
+- **Es un plan, no dinero movido:** a diferencia de un cobro, un vencimiento se puede editar o quitar. No toca el total vendido ni el saldo.
+- **Estado calculado, no guardado:** lo cobrado neto (cobros − reversas) se reparte **del vencimiento más antiguo al más nuevo**. Cada uno queda *Cubierto*, *Parcial* (cubierto en parte y aún no vence), *Pendiente* o *Vencido* (su día ya pasó sin cubrirse; el día límite mismo todavía no cuenta como vencido). Una reversa devuelve el vencimiento a vencido si lo cobrado ya no alcanza. Un sobrepago no cubre de más: el excedente es saldo a favor.
+- **Límites:** solo un pedido los tiene; la suma programada no puede pasar del total del pedido (puede quedar menos: lo no programado no tiene fecha); hasta 24 por pedido; un pedido cancelado no admite vencimientos nuevos ni cambios y sale de la lista de vencidos.
+- **Pantalla:** sección «Vencimientos de pago» en el panel de cobros del pedido, y tabla «Pagos vencidos» al inicio de la pestaña Cobros (atraso en días e importe vencido, del más atrasado al menos).
+- **No inventa condiciones:** no hay anticipo obligatorio, plazos por defecto ni recargos por atraso; solo se registran las fechas que se acuerdan.
+
 ## Qué NO incluye todavía
-- Comprobantes adjuntos y calendario de vencimientos (siguen en #21).
+- Comprobantes adjuntos (la issue los manda a #18).
 - Facturación fiscal, contabilidad ni integración bancaria.
 - Anticipo obligatorio, crédito o retención: no se inventa ninguna condición; se agregan cuando el propietario las defina.
 - Cobros en el portal de distribuidores (los proyectos de distribuidor sí aceptan cobros desde la tienda una vez son pedido).
 
 ## Pruebas
 `scripts/e2e-pagos.ts` (corre en el CI): validaciones, anticipo y abonos, sobrepago, reintentos y carreras, reversas, revisión del pedido, cancelación y borrado.
+
+`scripts/e2e-vencimientos.ts` (corre en el CI): reparto y estados, reversas, suma máxima, edición y baja, lista de vencidos, cancelación y tope de 24.
 
 `scripts/e2e-reporte-cobros.ts` (corre en el CI): permisos, validaciones, totales por periodo con una reversa en otro mes, por medio y por cliente, filtros, límites del día y Excel.

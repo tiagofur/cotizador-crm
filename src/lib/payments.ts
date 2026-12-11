@@ -157,3 +157,76 @@ export function buildPaymentReport(rows: PaymentReportRow[]): PaymentReport {
     byClient: [...clients.values()].map(finish).sort((a, b) => b.net - a.net || a.clientName.localeCompare(b.clientName)),
   };
 }
+
+/* ---------- Vencimientos de pago acordados ---------- */
+
+export const MAX_DUES_PER_ORDER = 24;
+
+export interface DueLike {
+  id: string;
+  dueDate: string | Date;
+  amount: number;
+  createdAt?: string | Date;
+}
+
+export type DueStatus = 'CUBIERTO' | 'PARCIAL' | 'PENDIENTE' | 'VENCIDO';
+export const DUE_STATUS_LABELS: Record<DueStatus, string> = {
+  CUBIERTO: 'Cubierto',
+  PARCIAL: 'Parcial',
+  PENDIENTE: 'Pendiente',
+  VENCIDO: 'Vencido',
+};
+
+export interface DueScheduleEntry {
+  id: string;
+  dueDate: string;
+  amount: number;
+  /** Parte de este vencimiento que ya cubre lo cobrado */
+  covered: number;
+  /** Lo que aún falta de este vencimiento */
+  outstanding: number;
+  status: DueStatus;
+  /** Días de atraso (0 si no está vencido) */
+  daysLate: number;
+}
+
+const dayOf = (d: string | Date) => (typeof d === 'string' ? d : d.toISOString()).slice(0, 10);
+const dayNumber = (day: string) => Math.floor(Date.parse(`${day}T12:00:00Z`) / 86_400_000);
+
+/** Reparte lo cobrado (neto de reversas) sobre los vencimientos, del más antiguo al más nuevo.
+ *  Un vencimiento está VENCIDO si su día ya pasó (hoy no cuenta) y no está cubierto. `today` es
+ *  un día 'aaaa-mm-dd'. Un sobrepago no cubre de más: el excedente queda como saldo a favor. */
+export function dueSchedule(dues: DueLike[], collected: number, today: string): DueScheduleEntry[] {
+  const sorted = [...dues].sort(
+    (a, b) =>
+      dayOf(a.dueDate).localeCompare(dayOf(b.dueDate)) ||
+      String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) ||
+      a.id.localeCompare(b.id)
+  );
+  let left = Math.max(0, round2(collected));
+  return sorted.map((d) => {
+    const amount = round2(d.amount);
+    const covered = round2(Math.min(left, amount));
+    left = round2(left - covered);
+    const outstanding = round2(amount - covered);
+    const day = dayOf(d.dueDate);
+    const late = outstanding > 0 && day < today;
+    const status: DueStatus = outstanding === 0 ? 'CUBIERTO' : late ? 'VENCIDO' : covered > 0 ? 'PARCIAL' : 'PENDIENTE';
+    return { id: d.id, dueDate: day, amount, covered, outstanding, status, daysLate: late ? dayNumber(today) - dayNumber(day) : 0 };
+  });
+}
+
+/** Por qué no se puede guardar este vencimiento; null si es válido */
+export function dueInputProblem(input: { amount: unknown; note?: unknown }): string | null {
+  const amount = typeof input.amount === 'number' ? input.amount : Number.NaN;
+  if (!Number.isFinite(amount) || amount <= 0) return 'El importe debe ser mayor a cero';
+  if (amount > MAX_PAYMENT_AMOUNT) return 'El importe es demasiado grande';
+  if (round2(amount) !== amount) return 'El importe solo admite centavos (dos decimales)';
+  if (input.note != null && (typeof input.note !== 'string' || input.note.length > 300)) return 'La nota no puede pasar de 300 caracteres';
+  return null;
+}
+
+/** Día de hoy ('aaaa-mm-dd') en la zona horaria del negocio (la del servidor) */
+export function todayDay(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}

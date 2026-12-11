@@ -67,3 +67,6 @@ jobs:
 
       - name: E2E del reporte de cobros
         run: bun scripts/e2e-reporte-cobros.ts
+
+      - name: E2E de vencimientos de pago
+        run: bun scripts/e2e-vencimientos.ts

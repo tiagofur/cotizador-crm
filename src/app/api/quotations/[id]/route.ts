@@ -3,7 +3,8 @@ import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import type { QuotationStatus } from '@/lib/types';
 import { statusChangeProblem } from '@/lib/quotation-status';
-import { updateQuotationFromInput, quotationInclude, parseDeliveryDate } from '@/lib/server/queries';
+import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, type QuotationCreateInput } from '@/lib/server/queries';
+import { existingRefs, quotationInputProblem } from '@/lib/server/quotation-input';
 import { syncLastContact } from '@/lib/server/crm';
 
 type Params = { params: Promise<{ id: string }> };
@@ -76,17 +77,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
   if (denied) return denied;
   try {
     const { id } = await params;
-    const input = await req.json();
-    if (!input.clientName?.trim()) {
-      return NextResponse.json({ error: 'El nombre del cliente es obligatorio' }, { status: 400 });
-    }
-    if ((input.kind ?? 'MUEBLE') === 'MAQUILA') {
-      if (!input.maquilaLines?.length && !input.maquilaPieces?.length) {
-        return NextResponse.json({ error: 'Agrega piezas del despiece o al menos un material a la maquila' }, { status: 400 });
-      }
-    } else if (!input.items?.length) {
-      return NextResponse.json({ error: 'Agrega al menos un mueble a la cotización' }, { status: 400 });
-    }
+    const input = (await req.json()) as QuotationCreateInput;
+    const refs = await existingRefs(id);
+    if (!refs) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+    const problem = await quotationInputProblem(input, refs);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
     const quotation = await updateQuotationFromInput(id, input);
     return NextResponse.json(quotation);
   } catch (e) {

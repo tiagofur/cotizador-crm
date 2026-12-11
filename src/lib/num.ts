@@ -15,3 +15,10 @@ export function sanitizeNums<T extends Record<string, unknown>>(obj: T, keys: st
   }
   return out as T;
 }
+
+/** Redondea un importe a centavos (mitad hacia arriba). El pequeño ajuste evita que valores como
+ *  1.005, guardados en binario como 1.00499…, bajen a 1.00 */
+export function round2(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100 + (n >= 0 ? 1e-7 : -1e-7)) / 100;
+}

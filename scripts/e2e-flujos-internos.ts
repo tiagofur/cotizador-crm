@@ -360,7 +360,7 @@ async function main() {
     check(revive.status === 200 && (await body(revive)).active === true, 'un mueble retirado se puede reactivar');
 
     /* ---------- 6. Material en uso y acabado sin material ---------- */
-    tempMaterial = (await db.material.create({ data: { name: `ZZ-E2E Tablero ${ts}`, type: 'TABLERO', costPerM2: 100, active: true } })) as unknown as Json;
+    tempMaterial = (await db.material.create({ data: { name: `ZZ-E2E Tablero ${ts}`, type: 'TABLERO', costPerM2: 100, sheetCost: 900, sheetWidth: 1830, sheetLength: 2440, active: true } })) as unknown as Json;
     await createQuotation(
       send('POST', '/api/quotations', adminCookie, {
         clientName: `ZZ-E2E Maquilado ${stamp}`,

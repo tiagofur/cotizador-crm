@@ -407,7 +407,9 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
         ...(esDespiece
           ? {
               maquilaPieces: pieces
-                .filter((p) => p.name.trim() && p.materialId)
+                // Solo se descartan filas vacías; una pieza con datos y sin material la rechaza el
+                // servidor con su número, en vez de perderse sin aviso
+                .filter((p) => p.name.trim() || p.materialId || parsePositive(p.length) > 0 || parsePositive(p.width) > 0)
                 .map((p) => ({
                   name: p.name.trim(),
                   qty: Math.max(1, Math.round(parsePositive(p.qty) || 1)),

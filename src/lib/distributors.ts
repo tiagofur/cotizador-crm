@@ -2,6 +2,7 @@
    Un distribuidor es un cliente de la fábrica; sus proyectos son cotizaciones MUEBLE con
    source DISTRIBUIDOR. Cada proyecto tiene dos carriles: el estatus que mueve el
    distribuidor (stage) y el que mueve la fábrica después de la venta (factory). */
+import { round2 } from './num';
 import { roundUpTo } from './pricing';
 import type { QuotationDTO, QuotationStatus } from './types';
 
@@ -294,7 +295,7 @@ export interface DistributorTotals {
 export const MARKUP_MIN = -0.9;
 export const MARKUP_MAX = 2;
 
-export const round2 = (n: number) => Math.round(n * 100) / 100;
+export { round2 };
 
 /** Precio unitario al cliente final y su importe por línea: se redondea a centavos por unidad
  *  y luego se multiplica, igual en el cotizador, el detalle y el PDF. */

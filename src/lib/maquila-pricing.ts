@@ -8,6 +8,7 @@
  * ============================================================ */
 
 import type { MaterialLike } from './pricing';
+import { round2 } from './num';
 
 export interface MaquilaLineLike {
   materialId: string;
@@ -163,6 +164,7 @@ export interface MaquilaTotals {
 
 /** Cálculo completo de una cotización de maquila */
 export function computeMaquilaTotals(input: MaquilaTotalsInput): MaquilaTotals {
+  // Importes a centavos por línea y por servicio; los totales suman lo que muestra el documento
   let sheetsTotal = 0;
   let bandMaterialTotal = 0;
   let edgeBandMlTotal = 0;
@@ -172,23 +174,25 @@ export function computeMaquilaTotals(input: MaquilaTotalsInput): MaquilaTotals {
     const bandCostMl = ln.material?.edgeBandCostMl ?? 0;
     const sheetsQty = Math.max(0, Math.round(ln.sheetsQty || 0));
     const ml = Math.max(0, ln.edgeBandMl || 0);
-    const lineSheets = sheetsQty * sheetCost;
-    const lineBand = ml * bandCostMl;
+    const lineSheets = round2(sheetsQty * sheetCost);
+    const lineBand = round2(ml * bandCostMl);
     sheetsTotal += lineSheets;
     bandMaterialTotal += lineBand;
     edgeBandMlTotal += ml;
-    return { sheetsQty, sheetsTotal: lineSheets, edgeBandMl: ml, bandMaterialTotal: lineBand, total: lineSheets + lineBand };
+    return { sheetsQty, sheetsTotal: lineSheets, edgeBandMl: ml, bandMaterialTotal: lineBand, total: round2(lineSheets + lineBand) };
   });
 
-  const materialsTotal = sheetsTotal + bandMaterialTotal;
+  sheetsTotal = round2(sheetsTotal);
+  bandMaterialTotal = round2(bandMaterialTotal);
+  const materialsTotal = round2(sheetsTotal + bandMaterialTotal);
   const cutQty = Math.max(0, Math.round(input.cutQty || 0));
-  const cutTotal = cutQty * (input.cutCostPerPass || 0);
-  const edgeBandTotal = edgeBandMlTotal * (input.edgeBandServiceCostMl || 0);
-  const servicesTotal = cutTotal + edgeBandTotal;
+  const cutTotal = round2(cutQty * (input.cutCostPerPass || 0));
+  const edgeBandTotal = round2(edgeBandMlTotal * (input.edgeBandServiceCostMl || 0));
+  const servicesTotal = round2(cutTotal + edgeBandTotal);
 
-  const subtotal = materialsTotal + servicesTotal;
-  const ivaAmount = subtotal * input.ivaRate;
-  const totalWithIva = subtotal + ivaAmount;
+  const subtotal = round2(materialsTotal + servicesTotal);
+  const ivaAmount = round2(subtotal * input.ivaRate);
+  const totalWithIva = round2(subtotal + ivaAmount);
 
   return {
     sheetsTotal,

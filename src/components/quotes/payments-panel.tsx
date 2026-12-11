@@ -138,7 +138,7 @@ export default function PaymentsPanel({
       const res = await fetch(`/api/quotations/${quotationId}/payments/${reverseTarget.id}/reverse`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: reason.trim() }),
+        body: JSON.stringify({ reason: reason.trim(), paidAt: todayInput() }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {

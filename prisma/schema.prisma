@@ -305,6 +305,7 @@ model Quotation {
   payments              Payment[]
   dues              PaymentDue[]
   deliveries              Delivery[]
+  cases                   WarrantyCase[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -517,6 +518,8 @@ model Delivery {
   createdByName  String?
   createdAt      DateTime       @default(now())
   lines          DeliveryLine[]
+  /// Casos de posventa que parten de esta entrega
+  cases          WarrantyCase[]
 
   @@index([quotationId, deliveredAt])
 }
@@ -532,4 +535,133 @@ model DeliveryLine {
   qty        Int
 
   @@index([deliveryId])
+}
+
+/// Política de cobertura de garantía, versionada: un cambio crea una versión nueva y la anterior
+/// queda intacta. Sin versión para un tipo de trabajo, la cobertura está «pendiente de configurar».
+model WarrantyPolicy {
+  id            String         @id @default(cuid())
+  /// COCINA | MAQUILA
+  kind          String
+  version       Int
+  /// Qué cubre (objeto cubierto)
+  coveredObject String
+  /// ENTREGA | OTRO (si es otro, se describe en las condiciones)
+  startEvent    String
+  /// Plazo en días; null = plazo sin definir (no se promete ni se calcula vigencia)
+  termDays      Int?
+  conditions    String?
+  exclusions    String?
+  /// Quién o qué confirmó esta política (obligatorio)
+  source        String
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime       @default(now())
+  cases         WarrantyCase[]
+
+  @@unique([kind, version])
+}
+
+/// Incidencia posventa: parte de una entrega real de una pieza o mueble. Copia lo acordado al abrir,
+/// así cambiar el catálogo o la lista después no altera lo que se prometió ni la evidencia.
+model WarrantyCase {
+  id                 String           @id @default(cuid())
+  quotationId        String
+  quotation          Quotation        @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  /// Consecutivo dentro del pedido (folio P1, P2…)
+  number             Int
+  /// Entrega de origen (una entrega real, no un ajuste)
+  deliveryId         String
+  delivery           Delivery         @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  /// Revisión del pedido que se aceptó cuando se abrió el caso
+  orderRev           Int
+  lineKey            String
+  /// Lo acordado, tal como estaba al abrir
+  lineLabel          String
+  qty                Int
+  problem            String
+  /// Lo que reporta el cliente (p. ej. una medida distinta a la acordada)
+  reportedMeasure    String?
+  /// Día en que se detectó el problema
+  occurredAt         DateTime
+  /// ABIERTO | PROGRAMADO | RESUELTO
+  status             String           @default("ABIERTO")
+  diagnosis          String?
+  /// PENDIENTE | TALLER | CLIENTE | TERCERO | NO_DETERMINADA: decisión humana, nunca automática
+  responsibility     String           @default("PENDIENTE")
+  responsibilityNote String?
+  scheduledFor       DateTime?
+  scheduleNote       String?
+  /// REPOSICION | REPARACION | SIN_ACCION | COBRABLE
+  resolution         String?
+  resolutionNote     String?
+  resolvedAt         DateTime?
+  /// Política vigente al abrir (null si estaba pendiente de configurar)
+  policyId           String?
+  policy             WarrantyPolicy?  @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  idempotencyKey     String?          @unique
+  createdById        String?
+  createdByName      String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  evidence           CaseEvidence[]
+  events             CaseEvent[]
+  works              CorrectiveWork[]
+
+  @@unique([quotationId, number])
+  @@index([status, createdAt])
+  @@index([deliveryId])
+}
+
+/// Evidencia del caso: referencias (nombre o enlace) y descripción; los archivos llegan con #18.
+/// Solo se agrega; no se edita ni se borra.
+model CaseEvidence {
+  id          String       @id @default(cuid())
+  caseId      String
+  case        WarrantyCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  /// FOTO | MEDIDA | DOCUMENTO | NOTA
+  kind        String
+  reference   String?
+  description String?
+  byName      String?
+  createdAt   DateTime     @default(now())
+
+  @@index([caseId, createdAt])
+}
+
+/// Historial del caso: cada decisión y corrección queda como un evento
+model CaseEvent {
+  id         String       @id @default(cuid())
+  caseId     String
+  case       WarrantyCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  /// APERTURA | DIAGNOSTICO | PROGRAMACION | EVIDENCIA | RESOLUCION | REAPERTURA
+  type       String
+  fromStatus String?
+  toStatus   String?
+  note       String?
+  byName     String?
+  userId     String?
+  createdAt  DateTime     @default(now())
+
+  @@index([caseId, createdAt])
+}
+
+/// Trabajo correctivo de una reposición o reparación: costo interno, no una venta. No crea pedido,
+/// anticipo ni cantidades vendidas. Al reabrir el caso se anula (queda el registro), para no contarlo dos veces.
+model CorrectiveWork {
+  id            String       @id @default(cuid())
+  caseId        String
+  case          WarrantyCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  /// REPOSICION | REPARACION
+  kind          String
+  qty           Int
+  /// Costo interno manual (opcional); nunca se cobra por aquí
+  internalCost  Float?
+  note          String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+
+  @@index([caseId])
 }

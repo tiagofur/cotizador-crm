@@ -23,6 +23,7 @@ import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
 import PaymentsPanel from '@/components/quotes/payments-panel';
 import DeliveriesPanel from '@/components/quotes/deliveries-panel';
+import CasesPanel from '@/components/quotes/cases-panel';
 import QuotesKanban from '@/components/quotes/quotes-kanban';
 import { money, num, formatDate, dims, toDateInput } from '@/lib/format';
 import { toast } from 'sonner';
@@ -976,6 +977,9 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                   refreshKey={`${detail.rev}|${detail.totalWithIva}`}
                 />
               )}
+
+              {/* Posventa: solo pedidos */}
+              {detail.orderCode && <CasesPanel quotationId={detail.id} refreshKey={`${detail.rev}|${detail.totalWithIva}`} />}
 
               {/* Despiece del cliente (maquila) */}
               {detail.kind === 'MAQUILA' && !!detail.maquilaPieces?.length && (

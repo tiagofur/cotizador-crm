@@ -73,3 +73,6 @@ jobs:
 
       - name: E2E de entregas
         run: bun scripts/e2e-entregas.ts
+
+      - name: E2E de garantías
+        run: bun scripts/e2e-garantias.ts

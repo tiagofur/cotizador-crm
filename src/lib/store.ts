@@ -11,6 +11,11 @@ import {
   type FinishProfileLike,
 } from './pricing';
 
+interface NavAlerts {
+  overduePaymentsCount: number;
+  openCasesCount: number;
+}
+
 interface AppState {
   catalog: CatalogData | null;
   quotations: QuotationDTO[];
@@ -23,10 +28,24 @@ interface AppState {
   /** Cliente preseleccionado en el cotizador («Cotizar» desde su ficha del CRM); el cotizador lo consume y lo limpia */
   quotationClientId: string | null;
   setQuotationClientId: (id: string | null) => void;
+  /** Cliente preseleccionado en Maquila («Cotizar maquila» desde el CRM) */
+  maquilaClientId: string | null;
+  setMaquilaClientId: (id: string | null) => void;
+  /** Deep-links entre pestañas: al navegar a Cotizaciones/Clientes se abre este registro */
+  openQuotationId: string | null;
+  setOpenQuotationId: (id: string | null) => void;
+  openClientId: string | null;
+  setOpenClientId: (id: string | null) => void;
+  /** Contadores operativos para los badges del menú (Cobros y Posventa) */
+  navAlerts: NavAlerts;
+  setNavAlerts: (alerts: NavAlerts) => void;
   clients: ClientDTO[];
   loadingCatalog: boolean;
   loadingQuotations: boolean;
   loadingClients: boolean;
+  catalogError: string | null;
+  quotationsError: string | null;
+  clientsError: string | null;
   fetchCatalog: () => Promise<void>;
   fetchQuotations: () => Promise<void>;
   fetchClients: () => Promise<void>;
@@ -43,48 +62,62 @@ export const useAppStore = create<AppState>((set, get) => ({
   setOptimizationTargetId: (id) => set({ optimizationTargetId: id }),
   quotationClientId: null,
   setQuotationClientId: (id) => set({ quotationClientId: id }),
+  maquilaClientId: null,
+  setMaquilaClientId: (id) => set({ maquilaClientId: id }),
+  openQuotationId: null,
+  setOpenQuotationId: (id) => set({ openQuotationId: id }),
+  openClientId: null,
+  setOpenClientId: (id) => set({ openClientId: id }),
+  navAlerts: { overduePaymentsCount: 0, openCasesCount: 0 },
+  setNavAlerts: (navAlerts) => set({ navAlerts }),
   clients: [],
   loadingCatalog: false,
   loadingQuotations: false,
   loadingClients: false,
+  catalogError: null,
+  quotationsError: null,
+  clientsError: null,
 
   fetchCatalog: async () => {
-    set({ loadingCatalog: true });
+    set({ loadingCatalog: true, catalogError: null });
     try {
       const res = await fetch('/api/catalog', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Error al cargar catálogo');
+      if (!res.ok) throw new Error('No se pudo cargar el catálogo');
       const data: CatalogData = await res.json();
-      set({ catalog: data });
+      set({ catalog: data, catalogError: null });
     } catch (e) {
-      console.error(e);
+      const msg = e instanceof Error ? e.message : 'No se pudo cargar el catálogo';
+      set({ catalogError: msg });
     } finally {
       set({ loadingCatalog: false });
     }
   },
 
   fetchQuotations: async () => {
-    set({ loadingQuotations: true });
+    set({ loadingQuotations: true, quotationsError: null });
     try {
       const res = await fetch('/api/quotations', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Error al cargar cotizaciones');
+      if (!res.ok) throw new Error('No se pudieron cargar las cotizaciones');
       const data: QuotationDTO[] = await res.json();
-      set({ quotations: data });
+      set({ quotations: data, quotationsError: null });
     } catch (e) {
-      console.error(e);
+      const msg = e instanceof Error ? e.message : 'No se pudieron cargar las cotizaciones';
+      set({ quotationsError: msg });
     } finally {
       set({ loadingQuotations: false });
     }
   },
 
   fetchClients: async () => {
-    set({ loadingClients: true });
+    set({ loadingClients: true, clientsError: null });
     try {
       const res = await fetch('/api/clients', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Error al cargar clientes');
+      if (!res.ok) throw new Error('No se pudieron cargar los clientes');
       const data: ClientDTO[] = await res.json();
-      set({ clients: data });
+      set({ clients: data, clientsError: null });
     } catch (e) {
-      console.error(e);
+      const msg = e instanceof Error ? e.message : 'No se pudieron cargar los clientes';
+      set({ clientsError: msg });
     } finally {
       set({ loadingClients: false });
     }
@@ -105,7 +138,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 export function settingsLike(catalog: CatalogData | null): SettingsLike {
   const s = catalog?.settings;
   return {
-    saleFactor: s?.saleFactor ?? 6.7,
+    saleFactor: s?.saleFactor ?? 7.5,
     ivaRate: s?.ivaRate ?? 0.16,
     distributorDiscount: s?.distributorDiscount ?? 0.35,
     laborPerUnit: s?.laborPerUnit ?? 0,

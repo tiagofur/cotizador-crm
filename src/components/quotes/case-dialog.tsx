@@ -3,9 +3,9 @@
 /* Un caso de posventa: lo acordado y lo reportado, cobertura (informativa), diagnóstico y
    responsabilidad (decisión humana), programación, evidencia, resolución, reapertura y el historial
    completo. Nada se borra: cada cambio queda como evento. Ver docs/GARANTIAS.md. */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { ExternalLink, FileText, Loader2, Paperclip } from 'lucide-react';
 import { formatDate, money } from '@/lib/format';
 import {
   CASE_EVENT_LABELS,
@@ -38,11 +38,13 @@ export default function CaseDialog({
   caseId,
   onClose,
   onChanged,
+  onOpenOrder,
 }: {
   quotationId: string;
   caseId: string;
   onClose: () => void;
   onChanged: () => void;
+  onOpenOrder?: (quotationId: string) => void;
 }) {
   const [c, setC] = useState<CaseView | null>(null);
   const [error, setError] = useState(false);
@@ -56,6 +58,8 @@ export default function CaseDialog({
   const [evKind, setEvKind] = useState<EvidenceKind>('FOTO');
   const [evRef, setEvRef] = useState('');
   const [evDesc, setEvDesc] = useState('');
+  const [uploadingEv, setUploadingEv] = useState(false);
+  const evFileRef = useRef<HTMLInputElement>(null);
   const [resolution, setResolution] = useState<Resolution>('REPOSICION');
   const [resNote, setResNote] = useState('');
   const [resQty, setResQty] = useState('');
@@ -96,6 +100,29 @@ export default function CaseDialog({
     onChanged();
   }
 
+  async function uploadEvidenceFile(file: File) {
+    setUploadingEv(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/evidence/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error ?? 'No se pudo subir el archivo');
+        return;
+      }
+      setEvRef(data.url);
+      if (data.kind === 'FOTO' || data.kind === 'DOCUMENTO') setEvKind(data.kind);
+      if (!evDesc.trim()) setEvDesc(file.name);
+      toast.success('Archivo subido. Pulsa «Agregar» para adjuntarlo al caso.');
+    } catch {
+      toast.error('No se pudo conectar para subir el archivo');
+    } finally {
+      setUploadingEv(false);
+      if (evFileRef.current) evFileRef.current.value = '';
+    }
+  }
+
   const resolved = c?.status === 'RESUELTO';
   const corrective = CORRECTIVE_RESOLUTIONS.includes(resolution);
 
@@ -110,12 +137,29 @@ export default function CaseDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle className="flex flex-wrap items-center gap-2">
-                Caso {c.folio}
-                <Badge variant="outline" className={cn('text-[11px] font-medium', CASE_STATUS_STYLE[c.status])}>
-                  {CASE_STATUS_LABELS[c.status]}
-                </Badge>
-              </DialogTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+                <DialogTitle className="flex flex-wrap items-center gap-2">
+                  Caso {c.folio}
+                  <Badge variant="outline" className={cn('text-[11px] font-medium', CASE_STATUS_STYLE[c.status])}>
+                    {CASE_STATUS_LABELS[c.status]}
+                  </Badge>
+                </DialogTitle>
+                {onOpenOrder && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    onClick={() => {
+                      onClose();
+                      onOpenOrder(c.quotationId);
+                    }}
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden />
+                    Ver pedido {c.quotation.orderCode ?? ''}
+                  </Button>
+                )}
+              </div>
               <DialogDescription>
                 {c.quotation.clientName} · {c.qty} × {c.lineLabel}
               </DialogDescription>
@@ -197,21 +241,95 @@ export default function CaseDialog({
 
             {/* Evidencia */}
             <section aria-label="Evidencia" className="space-y-2">
-              <h3 className="text-sm font-semibold text-stone-800">Evidencia</h3>
-              <p className="text-xs text-stone-500">Por ahora se guardan referencias y descripciones; los archivos adjuntos llegarán aparte. La evidencia solo se agrega.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-stone-800">Evidencia</h3>
+                <div>
+                  <input
+                    ref={evFileRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                    className="sr-only"
+                    aria-label="Subir foto o PDF de evidencia"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void uploadEvidenceFile(f);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    disabled={uploadingEv || busy}
+                    onClick={() => evFileRef.current?.click()}
+                  >
+                    {uploadingEv ? (
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                    ) : (
+                      <Paperclip className="h-3 w-3" aria-hidden />
+                    )}
+                    Subir foto / PDF
+                  </Button>
+                </div>
+              </div>
+              <p className="text-xs text-stone-500">Sube fotos o PDFs (máx. 8 MB) o agrega referencias. La evidencia solo se agrega.</p>
               {c.evidence.length === 0 ? (
                 <p className="text-xs text-stone-500">Sin evidencia registrada.</p>
               ) : (
-                <ul className="space-y-1 text-xs">
-                  {c.evidence.map((e) => (
-                    <li key={e.id} className="rounded border border-stone-200 px-2 py-1">
-                      <span className="font-medium">{EVIDENCE_KIND_LABELS[e.kind as EvidenceKind] ?? e.kind}</span>
-                      {e.reference && <> · {e.reference}</>}
-                      {e.description && <> · {e.description}</>}
-                      <span className="text-stone-400"> · {formatDate(e.createdAt)}{e.byName ? ` · ${e.byName}` : ''}</span>
-                    </li>
-                  ))}
+                <ul className="space-y-1.5 text-xs">
+                  {c.evidence.map((e) => {
+                    const isFile = !!e.reference?.startsWith('/api/evidence/');
+                    const isPdf = isFile && e.reference!.toLowerCase().endsWith('.pdf');
+                    return (
+                      <li key={e.id} className="flex items-start gap-2.5 rounded border border-stone-200 px-2.5 py-2">
+                        {isFile && !isPdf && (
+                          <a href={e.reference!} target="_blank" rel="noreferrer" className="shrink-0">
+                            <img
+                              src={e.reference!}
+                              alt={e.description || 'Evidencia'}
+                              className="h-12 w-12 rounded border border-stone-200 object-cover hover:opacity-80"
+                            />
+                          </a>
+                        )}
+                        {isFile && isPdf && (
+                          <a
+                            href={e.reference!}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-stone-200 bg-stone-50 text-rose-600 hover:bg-stone-100"
+                            title="Abrir PDF"
+                          >
+                            <FileText className="h-5 w-5" aria-hidden />
+                          </a>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div>
+                            <span className="font-medium">{EVIDENCE_KIND_LABELS[e.kind as EvidenceKind] ?? e.kind}</span>
+                            {e.description && <> · {e.description}</>}
+                            {e.reference && !isFile && <> · {e.reference}</>}
+                          </div>
+                          <div className="text-[11px] text-stone-400 mt-0.5">
+                            {formatDate(e.createdAt)}{e.byName ? ` · ${e.byName}` : ''}
+                            {isFile && (
+                              <>
+                                {' · '}
+                                <a href={e.reference!} target="_blank" rel="noreferrer" className="text-amber-700 hover:underline">
+                                  Abrir archivo
+                                </a>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
+              )}
+              {evRef.startsWith('/api/evidence/') && (
+                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-800">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate flex-1">Archivo listo para agregar: {evDesc || evRef}</span>
+                </div>
               )}
               <div className="grid gap-2 sm:grid-cols-[8rem_1fr_1fr_auto] sm:items-end">
                 <div className="space-y-1">

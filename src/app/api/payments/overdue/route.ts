@@ -22,8 +22,10 @@ export async function GET(req: NextRequest) {
       id: true,
       folio: true,
       orderCode: true,
+      source: true,
       clientId: true,
       clientName: true,
+      client: { select: { name: true, company: true } },
       dues: { select: { id: true, dueDate: true, amount: true, createdAt: true } },
       payments: { select: { kind: true, amount: true } },
     },
@@ -32,12 +34,16 @@ export async function GET(req: NextRequest) {
     .map((q) => {
       const collected = summarizePayments(0, q.payments).collected;
       const overdue = dueSchedule(q.dues, collected, today).filter((d) => d.status === 'VENCIDO');
+      const payerName =
+        q.source === 'DISTRIBUIDOR' && q.client
+          ? (q.client.company || q.client.name)
+          : q.clientName;
       return {
         quotationId: q.id,
         folio: q.folio,
         orderCode: q.orderCode,
         clientId: q.clientId,
-        clientName: q.clientName,
+        clientName: payerName,
         overdueAmount: round2(overdue.reduce((s, d) => s + d.outstanding, 0)),
         oldestDueDate: overdue[0]?.dueDate ?? null,
         daysLate: overdue.reduce((m, d) => Math.max(m, d.daysLate), 0),

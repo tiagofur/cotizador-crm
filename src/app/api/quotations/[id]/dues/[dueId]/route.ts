@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { requireRole } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
 import { money } from '@/lib/format';
-import { dueInputProblem } from '@/lib/payments';
+import { billableTotal, dueInputProblem } from '@/lib/payments';
 import { dueScheduleFor } from '@/lib/server/payments';
 import { retryTransient, serialized } from '@/lib/server/serialize';
 import { parseDeliveryDate } from '@/lib/server/queries';
@@ -30,14 +30,18 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const result = await serialized(`dues:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
     const current = await tx.paymentDue.findFirst({ where: { id: dueId, quotationId: id }, select: { id: true } });
     if (!current) return { error: 'Vencimiento no encontrado', status: 404 } as const;
-    const q = await tx.quotation.findUnique({ where: { id }, select: { totalWithIva: true, status: true } });
+    const q = await tx.quotation.findUnique({
+      where: { id },
+      select: { applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true, status: true },
+    });
     if (!q) return { error: 'Pedido no encontrado', status: 404 } as const;
     if (q.status === 'CANCELADA') return { error: 'Un pedido cancelado no admite cambios en sus vencimientos', status: 400 } as const;
+    const orderTotal = billableTotal(q);
     const others = await tx.paymentDue.findMany({ where: { quotationId: id, NOT: { id: dueId } }, select: { amount: true } });
     const scheduled = round2(others.reduce((s, d) => s + d.amount, 0));
-    if (round2(scheduled + (body.amount as number)) > round2(q.totalWithIva)) {
+    if (round2(scheduled + (body.amount as number)) > round2(orderTotal)) {
       return {
-        error: `Los vencimientos no pueden sumar más que el total del pedido (los demás suman ${money(scheduled)} de ${money(q.totalWithIva)})`,
+        error: `Los vencimientos no pueden sumar más que el total del pedido (los demás suman ${money(scheduled)} de ${money(orderTotal)})`,
         status: 400,
       } as const;
     }

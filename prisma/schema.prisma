@@ -329,6 +329,21 @@ model Quotation {
   rejectReason          String?
   cancelReason          String?
   installedAt           DateTime?
+  // ----- Seguimiento de producción e instalación (fábrica; distribuidores gestionan su instalación aparte) -----
+  /// Fecha real de entrada a producción (se llena al convertir a pedido; editable)
+  productionStartedAt     DateTime?
+  /// Fecha real de término en taller (se llena al pasar a TERMINADO; editable)
+  productionFinishedAt    DateTime?
+  /// true = venta directa de muebles con instalación a cargo de la fábrica (nunca en DISTRIBUIDOR ni MAQUILA)
+  includesInstallation    Boolean   @default(false)
+  /// Fecha agendada de instalación
+  installationScheduledAt DateTime?
+  /// Fecha real en que quedó instalada
+  installationCompletedAt DateTime?
+  /// Instalador o cuadrilla asignada (opcional)
+  installerName           String?
+  /// Notas de obra / instalación (opcional)
+  installationNotes       String?
   items                 QuotationItem[]
   maquilaLines          MaquilaLine[]
   maquilaPieces         MaquilaPiece[]

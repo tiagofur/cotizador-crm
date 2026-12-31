@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
 import { money } from '@/lib/format';
-import { MAX_DUES_PER_ORDER, dueInputProblem } from '@/lib/payments';
+import { MAX_DUES_PER_ORDER, billableTotal, dueInputProblem } from '@/lib/payments';
 import { dueScheduleFor } from '@/lib/server/payments';
 import { retryTransient, serialized } from '@/lib/server/serialize';
 import { parseDeliveryDate } from '@/lib/server/queries';
@@ -40,16 +40,20 @@ export async function POST(req: NextRequest, { params }: Params) {
   const user = await getAuthUser(req);
   // Sumar lo ya programado y escribir va en fila por pedido: dos altas simultáneas no rebasan el total
   const result = await serialized(`dues:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
-    const q = await tx.quotation.findUnique({ where: { id }, select: { orderCode: true, status: true, totalWithIva: true } });
+    const q = await tx.quotation.findUnique({
+      where: { id },
+      select: { orderCode: true, status: true, applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true },
+    });
     if (!q) return { error: 'Pedido no encontrado', status: 404 } as const;
     if (!q.orderCode) return { error: 'Solo un pedido tiene vencimientos de pago', status: 400 } as const;
     if (q.status === 'CANCELADA') return { error: 'Un pedido cancelado no admite vencimientos nuevos', status: 400 } as const;
+    const orderTotal = billableTotal(q);
     const existing = await tx.paymentDue.findMany({ where: { quotationId: id }, select: { amount: true } });
     if (existing.length >= MAX_DUES_PER_ORDER) return { error: `Un pedido admite hasta ${MAX_DUES_PER_ORDER} vencimientos`, status: 400 } as const;
     const scheduled = round2(existing.reduce((s, d) => s + d.amount, 0));
-    if (round2(scheduled + (body.amount as number)) > round2(q.totalWithIva)) {
+    if (round2(scheduled + (body.amount as number)) > round2(orderTotal)) {
       return {
-        error: `Los vencimientos no pueden sumar más que el total del pedido (ya hay ${money(scheduled)} programados de ${money(q.totalWithIva)})`,
+        error: `Los vencimientos no pueden sumar más que el total del pedido (ya hay ${money(scheduled)} programados de ${money(orderTotal)})`,
         status: 400,
       } as const;
     }

@@ -5,6 +5,7 @@ import { computeMaquilaTotals, frozenMaterialCosts, planFromPieces, withFrozenCo
 import { buildItemSnapshot, type ItemSnapshot } from '@/lib/server/quotation-snapshot';
 import type { Prisma } from '@prisma/client';
 import { nextSequentialFolio, type FolioSource } from '@/lib/server/folios';
+import type { CutPlanConfigInput } from '@/lib/types';
 
 export const furnitureInclude = {
   pieces: { orderBy: { order: 'asc' as const }, include: { material: true } },
@@ -19,7 +20,7 @@ export const quotationInclude = {
   maquilaLines: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: maquilaLineInclude },
   maquilaPieces: { orderBy: [{ order: 'asc' as const }, { id: 'asc' as const }], include: { material: true } },
   countertopMaterial: true,
-  client: { select: { id: true, name: true, stage: true } },
+  client: { select: { id: true, name: true, company: true, phone: true, email: true, stage: true } },
 };
 
 export async function getSettings() {
@@ -126,6 +127,8 @@ export interface QuotationCreateInput {
   cutsAreReal?: boolean;
   /** false cuando la tienda ya fijó las hojas reales tras optimizar (solo modo despiece) */
   sheetsEstimated?: boolean;
+  /** Configuración usada al optimizar en Maquila para persistir el CutPlan como APLICADO */
+  cutPlanConfig?: CutPlanConfigInput | null;
   cutQty?: number;
   cutCostPerPass?: number;
   edgeBandServiceCostMl?: number;
@@ -135,6 +138,8 @@ export interface QuotationCreateInput {
   cutsEstimated?: boolean;
   /** Fecha estimada de entrega ('yyyy-MM-dd' o ISO); al crear se aplica el plazo por tipo si se omite */
   estimatedDeliveryAt?: string | null;
+  /** true = venta directa de muebles con instalación a cargo de la fábrica */
+  includesInstallation?: boolean;
   revisionNote?: string | null;
   /** Al editar: 'keep' conserva los precios guardados de lo que ya estaba (las partidas nuevas
    *  toman el catálogo de hoy); 'current' recotiza todo con el catálogo de hoy. Default 'current'. */
@@ -266,6 +271,17 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
           ...(input.estimatedDeliveryAt !== undefined
             ? { estimatedDeliveryAt: parseDeliveryDate(input.estimatedDeliveryAt) }
             : {}),
+          ...(input.includesInstallation !== undefined && existing.source !== 'DISTRIBUIDOR'
+            ? input.includesInstallation
+              ? { includesInstallation: true }
+              : {
+                  includesInstallation: false,
+                  installationScheduledAt: null,
+                  installationCompletedAt: null,
+                  installerName: null,
+                  installationNotes: null,
+                }
+            : {}),
           ...(esPedido ? { rev: existing.rev + 1 } : {}),
           maquilaLines: {
             deleteMany: {},
@@ -345,6 +361,17 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
           distributorTotal: totals.distributorTotal,
           ...(input.estimatedDeliveryAt !== undefined
             ? { estimatedDeliveryAt: parseDeliveryDate(input.estimatedDeliveryAt) }
+            : {}),
+          ...(input.includesInstallation !== undefined && existing.source !== 'DISTRIBUIDOR'
+            ? input.includesInstallation
+              ? { includesInstallation: true }
+              : {
+                  includesInstallation: false,
+                  installationScheduledAt: null,
+                  installationCompletedAt: null,
+                  installerName: null,
+                  installationNotes: null,
+                }
             : {}),
           ...(esPedido ? { rev: existing.rev + 1 } : {}),
           items: {
@@ -610,6 +637,7 @@ async function createQuotationFromInputOnce(input: QuotationCreateInput) {
       status: esPortal ? 'SOLICITUD' : 'BORRADOR',
       rev: 1,
       estimatedDeliveryAt,
+      includesInstallation: Boolean(input.includesInstallation),
       furnitureCost: totals.furnitureCost,
       furnitureSale: totals.furnitureSale,
       countertopMl: totals.countertopMlBillable,

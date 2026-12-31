@@ -5,6 +5,7 @@ import type { QuotationStatus } from '@/lib/types';
 import { reasonProblem, statusChangeProblem } from '@/lib/quotation-status';
 import { updateQuotationFromInput, quotationInclude, parseDeliveryDate, logQuotationInteraction, type QuotationCreateInput } from '@/lib/server/queries';
 import { existingRefs, quotationInputProblem } from '@/lib/server/quotation-input';
+import { persistAppliedCutPlan } from '@/lib/server/cut-plans';
 import { syncLastContact } from '@/lib/server/crm';
 import { statusLogCreate } from '@/lib/server/status-log';
 import { getAuthUser } from '@/lib/server/auth';
@@ -50,16 +51,109 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         data.estimatedDeliveryAt = parsed;
       }
     }
+
+    const hasProductionOrInstallField =
+      body.productionStartedAt !== undefined ||
+      body.productionFinishedAt !== undefined ||
+      body.includesInstallation !== undefined ||
+      body.installationScheduledAt !== undefined ||
+      body.installationCompletedAt !== undefined ||
+      body.installerName !== undefined ||
+      body.installationNotes !== undefined;
+
+    const current =
+      body.status !== undefined || hasProductionOrInstallField
+        ? await db.quotation.findUnique({
+            where: { id },
+            select: {
+              kind: true,
+              orderCode: true,
+              cutsEstimated: true,
+              source: true,
+              status: true,
+              productionStartedAt: true,
+              productionFinishedAt: true,
+              includesInstallation: true,
+            },
+          })
+        : null;
+
+    if ((body.status !== undefined || hasProductionOrInstallField) && !current) {
+      return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+    }
+
+    // Fechas manuales de producción
+    for (const [key, label] of [
+      ['productionStartedAt', 'de entrada a producción'],
+      ['productionFinishedAt', 'de término en taller'],
+    ] as const) {
+      if (body[key] !== undefined) {
+        const v = body[key];
+        if (v === null || v === '') {
+          data[key] = null;
+        } else {
+          const parsed = typeof v === 'string' ? parseDeliveryDate(v) : null;
+          if (!parsed) return NextResponse.json({ error: `La fecha ${label} no es válida` }, { status: 400 });
+          data[key] = parsed;
+        }
+      }
+    }
+
+    // Instalación de fábrica: nunca aplica a DISTRIBUIDOR ni a MAQUILA
+    const wantsInstallWrite =
+      body.includesInstallation === true ||
+      (body.installationScheduledAt !== undefined && body.installationScheduledAt !== null && body.installationScheduledAt !== '') ||
+      (body.installationCompletedAt !== undefined && body.installationCompletedAt !== null && body.installationCompletedAt !== '') ||
+      (body.installerName !== undefined && body.installerName !== null && String(body.installerName).trim() !== '') ||
+      (body.installationNotes !== undefined && body.installationNotes !== null && String(body.installationNotes).trim() !== '');
+
+    if (wantsInstallWrite && current && (current.source === 'DISTRIBUIDOR' || current.kind === 'MAQUILA')) {
+      return NextResponse.json(
+        { error: 'La instalación de fábrica no aplica a ventas de distribuidor ni a maquila' },
+        { status: 400 }
+      );
+    }
+
+    if (body.includesInstallation !== undefined) {
+      const enabled = Boolean(body.includesInstallation);
+      data.includesInstallation = enabled;
+      if (!enabled) {
+        data.installationScheduledAt = null;
+        data.installationCompletedAt = null;
+        data.installerName = null;
+        data.installationNotes = null;
+      }
+    }
+    for (const [key, label] of [
+      ['installationScheduledAt', 'de instalación agendada'],
+      ['installationCompletedAt', 'de instalación realizada'],
+    ] as const) {
+      if (body[key] !== undefined) {
+        const v = body[key];
+        if (v === null || v === '') {
+          data[key] = null;
+        } else {
+          const parsed = typeof v === 'string' ? parseDeliveryDate(v) : null;
+          if (!parsed) return NextResponse.json({ error: `La fecha ${label} no es válida` }, { status: 400 });
+          data[key] = parsed;
+          data.includesInstallation = true;
+        }
+      }
+    }
+    if (body.installerName !== undefined) {
+      const v = typeof body.installerName === 'string' ? body.installerName.trim().slice(0, 120) : '';
+      data.installerName = v || null;
+    }
+    if (body.installationNotes !== undefined) {
+      const v = typeof body.installationNotes === 'string' ? body.installationNotes.trim().slice(0, 500) : '';
+      data.installationNotes = v || null;
+    }
+
     // Los estados válidos dependen del documento (pedido o cotización, y su origen): misma regla
     // que usa la pantalla para armar su lista
     let fromStatus: string | null = null;
     let statusReason: string | null = null;
-    if (body.status !== undefined) {
-      const current = await db.quotation.findUnique({
-        where: { id },
-        select: { orderCode: true, cutsEstimated: true, source: true, status: true },
-      });
-      if (!current) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+    if (body.status !== undefined && current) {
       const problem = statusChangeProblem(
         {
           orderCode: current.orderCode,
@@ -76,6 +170,18 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       data.status = body.status;
       fromStatus = current.status;
       statusReason = reasonText || null;
+
+      // Fechas automáticas de producción según transición de estado
+      if (body.status === 'PRODUCCION') {
+        if (!current.productionStartedAt && body.productionStartedAt === undefined) {
+          data.productionStartedAt = new Date();
+        }
+        if ((current.status === 'TERMINADO' || current.status === 'ENTREGADA') && body.productionFinishedAt === undefined) {
+          data.productionFinishedAt = null;
+        }
+      } else if (body.status === 'TERMINADO' && body.productionFinishedAt === undefined) {
+        data.productionFinishedAt = new Date();
+      }
     }
     // Un cambio de estado queda en la bitácora, en la misma transacción que el cambio
     const statusChanged = fromStatus !== null && fromStatus !== data.status;
@@ -109,6 +215,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
     // la pantalla pida expresamente recotizar con el catálogo de hoy
     const pricing = input.pricing === 'current' ? 'current' : 'keep';
     const quotation = await updateQuotationFromInput(id, { ...input, pricing });
+    if (refs.kind === 'MAQUILA' && input.maquilaPieces?.length && input.cutPlanConfig) {
+      await persistAppliedCutPlan(id, input.cutPlanConfig);
+    }
     return NextResponse.json(quotation);
   } catch (e) {
     console.error('PUT /api/quotations/[id] error:', e);

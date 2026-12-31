@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const [updated] = await db.$transaction([
       db.quotation.update({
         where: { id },
-        data: { orderCode, status: 'PRODUCCION' },
+        data: { orderCode, status: 'PRODUCCION', productionStartedAt: new Date() },
         include: { items: { omit: { snapshotJson: true } }, maquilaLines: { include: { material: true } } },
       }),
       ...pendingSnapshot,

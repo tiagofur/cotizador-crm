@@ -1,4 +1,4 @@
-import { businessParts } from '@/lib/business-time';
+import { businessParts, isDateOnlyInstant } from '@/lib/business-time';
 
 export const TASK_TYPES = [
   'GENERAL',
@@ -108,6 +108,7 @@ export interface TaskDTO {
     clientName: string;
   } | null;
   autoKey: string | null;
+  closedBy: 'USER' | 'AUTO' | null;
   completedAt: string | null;
   items: TaskItemDTO[];
   crmEntries: TaskCrmEntryDTO[];
@@ -138,6 +139,15 @@ function pad2(n: number): string {
 
 export function todayIsoDate(now = new Date()): string {
   const p = businessParts(now);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+}
+
+/** Converts a Date instant into a YYYY-MM-DD business day (respecting date-only UTC instants). */
+export function dateToIsoDay(d: Date): string {
+  if (isDateOnlyInstant(d)) {
+    return d.toISOString().slice(0, 10);
+  }
+  const p = businessParts(d);
   return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
 }
 

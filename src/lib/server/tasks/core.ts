@@ -62,6 +62,7 @@ export function serializeTask(row: TaskWithRels): TaskDTO {
     quotationId: row.quotationId,
     quotation: row.quotation,
     autoKey: row.autoKey,
+    closedBy: (row.closedBy as 'USER' | 'AUTO' | null) ?? null,
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     items: row.items.map((it) => ({
       id: it.id,
@@ -317,9 +318,16 @@ export async function updateTask(
     const status = parseTaskStatus(body.status);
     if (!status) return { error: 'Estado inválido', status: 400 };
     data.status = status;
-    if (status === 'HECHA' && existing.status !== 'HECHA') {
-      data.completedAt = new Date();
-    } else if (status !== 'HECHA' && existing.status === 'HECHA') {
+    if (status === 'HECHA') {
+      data.closedBy = 'USER';
+      if (existing.status !== 'HECHA') {
+        data.completedAt = new Date();
+      }
+    } else if (status === 'CANCELADA') {
+      data.closedBy = 'USER';
+      data.completedAt = null;
+    } else {
+      data.closedBy = null;
       data.completedAt = null;
     }
   }

@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TASK_VIEWS, type TaskView } from '@/lib/tasks';
+import { syncAutoTasksQuietly } from '@/lib/server/tasks/auto';
 import { createTask, listTasks } from '@/lib/server/tasks/core';
 import { requireInternalActor, serviceResponse } from '@/lib/server/tasks/http';
 
 export async function GET(req: NextRequest) {
   const auth = await requireInternalActor(req);
   if (!auth.ok) return auth.response;
+
+  await syncAutoTasksQuietly();
 
   const sp = req.nextUrl.searchParams;
   const rawView = sp.get('view');

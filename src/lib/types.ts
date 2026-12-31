@@ -288,6 +288,18 @@ export interface SettingsDTO {
   deliveryDaysCocina: number;
   deliveryDaysMaquila: number;
   quoteValidDays: number;
+  /** Motor de tareas automáticas (#60) */
+  taskRuleFollowup: boolean;
+  taskRuleDraft: boolean;
+  taskRuleExpiring: boolean;
+  taskRulePortalRequest: boolean;
+  taskRuleDistributorApproval: boolean;
+  taskRulePaymentDue: boolean;
+  taskRuleWarrantyOpen: boolean;
+  taskDraftDays: number;
+  taskExpiringDays: number;
+  taskDefaultUserId: string | null;
+  taskSinceDay: string | null;
 }
 
 export interface FurnitureLineDTO {

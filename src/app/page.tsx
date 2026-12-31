@@ -39,6 +39,7 @@ import {
   CheckSquare,
   FileText,
   Hammer,
+  HelpCircle,
   LayoutDashboard,
   LifeBuoy,
   Loader2,
@@ -56,6 +57,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { overdueFollowUps, stalledClients } from '@/lib/crm';
+import { TAB_TO_HELP_CHAPTER } from '@/lib/help/manual-content';
 import { useRef } from 'react';
 
 export type TabId =
@@ -559,6 +561,16 @@ export default function Home() {
               <span className="text-amber-600/80">·</span>
               <span className="text-amber-700">{USER_ROLE_LABELS[user.role]}</span>
             </span>
+            <a
+              href={`/ayuda?cap=${TAB_TO_HELP_CHAPTER[activeTab] ?? 'inicio'}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Ayuda: ${activeTabDef?.label ?? 'Inicio'}`}
+              aria-label={`Abrir ayuda de ${activeTabDef?.label ?? 'Inicio'}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 hover:text-amber-700 transition-colors"
+            >
+              <HelpCircle className="w-4 h-4" aria-hidden />
+            </a>
             <Button
               variant="ghost"
               size="icon"

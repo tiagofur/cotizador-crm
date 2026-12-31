@@ -200,6 +200,9 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-purchases.db bun scripts/e2e-purchases-consumption.ts
           rm -f /tmp/ci-purchases.db /tmp/ci-purchases.db-shm /tmp/ci-purchases.db-wal
 
+      - name: E2E del Centro de Ayuda (/ayuda)
+        run: bun scripts/e2e-help-center.ts
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts
 

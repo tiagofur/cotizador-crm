@@ -105,6 +105,25 @@ async function main() {
     await page.getByText('Margen bruto').first().waitFor({ state: 'visible', timeout: 10_000 });
     check(await page.getByText('Margen bruto').first().isVisible(), 'Reportes ADMIN muestra márgenes brutos');
 
+    // 7b) Centro de Ayuda (/ayuda): enlace contextual, búsqueda sin acentos y guía MCP
+    const helpHref = await page.locator('header a[href^="/ayuda?cap="]').getAttribute('href');
+    check(helpHref === '/ayuda?cap=reportes', 'Header enlaza contextualmente a /ayuda?cap=reportes', helpHref ?? '');
+
+    await page.goto(`${BASE_URL}/ayuda?cap=cotizaciones`, { waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: 'Cotizaciones, Pedidos e Instalaciones' }).waitFor({ state: 'visible' });
+    await page.getByLabel('Buscar en el manual').fill('configuracion');
+    await page.getByRole('button', { name: /Configuración y Auditoría/ }).first().waitFor({ state: 'visible' });
+    check(true, 'Centro de Ayuda busca términos sin acentos');
+
+    await page.getByRole('button', { name: 'Asistente IA (MCP)' }).first().click();
+    await page.getByText('Claude (Web, Escritorio y Móvil)', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByText('ChatGPT', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByText('Gemini', { exact: true }).waitFor({ state: 'visible' });
+    check(true, 'Centro de Ayuda muestra guía MCP para Claude, ChatGPT y Gemini');
+
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('aside', { timeout: 15_000 });
+
     // 8) ADMIN logout
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
     await page.waitForURL(`${BASE_URL}/login`, { timeout: 15_000 });

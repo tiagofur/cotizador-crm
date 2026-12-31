@@ -82,6 +82,10 @@ export async function buildExecutiveReport(params: {
     ? { resolvedAt: { gte: range.from, lte: range.to } }
     : { resolvedAt: { lte: range.to } };
 
+  const consumptionUpdatedFilter = range.from
+    ? { updatedAt: { gte: range.from, lte: range.to } }
+    : { updatedAt: { lte: range.to } };
+
   const [
     settings,
     periodQuotes,
@@ -91,6 +95,8 @@ export async function buildExecutiveReport(params: {
     warrantyScheduledCount,
     warrantyResolvedInPeriodCount,
     correctiveWorks,
+    receivedPurchases,
+    periodConsumptionLines,
   ] = await Promise.all([
     db.settings.findUnique({
       where: { id: 'default' },
@@ -166,6 +172,23 @@ export async function buildExecutiveReport(params: {
       where: { voidedAt: null, ...createdAtFilter },
       select: { internalCost: true },
     }),
+    params.showCosts
+      ? db.purchase.findMany({
+          where: {
+            status: 'RECIBIDA',
+            ...(range.fromDay
+              ? { receivedDate: { gte: range.fromDay, lte: range.toDay } }
+              : {}),
+          },
+          select: { estimatedTotal: true, actualTotal: true },
+        })
+      : Promise.resolve([]),
+    params.showCosts
+      ? db.consumptionLine.findMany({
+          where: consumptionUpdatedFilter,
+          select: { quotationId: true, theoreticalQty: true, actualQty: true, unitCost: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   /* ---------- 1. Sales by line & 2. Gross margins ---------- */
@@ -362,6 +385,48 @@ export async function buildExecutiveReport(params: {
     ? round2(correctiveWorks.reduce((s, w) => s + (w.internalCost ?? 0), 0))
     : null;
 
+  let costVariance: ExecutiveReportDTO['costVariance'] = null;
+  if (params.showCosts) {
+    const purchasesEstimatedTotal = round2(
+      receivedPurchases.reduce((s, p) => s + p.estimatedTotal, 0)
+    );
+    const purchasesActualTotal = round2(
+      receivedPurchases.reduce((s, p) => s + (p.actualTotal ?? p.estimatedTotal), 0)
+    );
+    const purchasesVariance = round2(purchasesActualTotal - purchasesEstimatedTotal);
+    const purchasesVariancePercent =
+      purchasesEstimatedTotal > 0 ? round2((purchasesVariance / purchasesEstimatedTotal) * 100) : 0;
+
+    const orderIds = new Set<string>();
+    let consumptionTheoreticalCost = 0;
+    let consumptionActualCost = 0;
+    for (const cl of periodConsumptionLines) {
+      orderIds.add(cl.quotationId);
+      consumptionTheoreticalCost += cl.theoreticalQty * cl.unitCost;
+      consumptionActualCost += cl.actualQty * cl.unitCost;
+    }
+    consumptionTheoreticalCost = round2(consumptionTheoreticalCost);
+    consumptionActualCost = round2(consumptionActualCost);
+    const consumptionVariance = round2(consumptionActualCost - consumptionTheoreticalCost);
+    const consumptionVariancePercent =
+      consumptionTheoreticalCost > 0
+        ? round2((consumptionVariance / consumptionTheoreticalCost) * 100)
+        : 0;
+
+    costVariance = {
+      purchasesCount: receivedPurchases.length,
+      purchasesEstimatedTotal,
+      purchasesActualTotal,
+      purchasesVariance,
+      purchasesVariancePercent,
+      consumptionOrdersCount: orderIds.size,
+      consumptionTheoreticalCost,
+      consumptionActualCost,
+      consumptionVariance,
+      consumptionVariancePercent,
+    };
+  }
+
   return {
     period: params.period,
     periodLabel: range.label,
@@ -376,6 +441,7 @@ export async function buildExecutiveReport(params: {
       byLine: salesByLine,
     },
     margins,
+    costVariance,
     conversion: {
       totalQuotations,
       convertedOrders,
@@ -429,6 +495,17 @@ export function exportExecutiveReportXlsx(report: ExecutiveReportDTO): Uint8Arra
           ['Costo directo', report.margins.costTotal],
           ['Margen bruto', report.margins.grossMargin],
           ['Margen %', report.margins.marginPercent],
+        ]
+      : []),
+    ...(report.costVariance
+      ? [
+          ['Compras recibidas', report.costVariance.purchasesCount],
+          ['Compras estimado', report.costVariance.purchasesEstimatedTotal],
+          ['Compras real', report.costVariance.purchasesActualTotal],
+          ['Desviación compras', report.costVariance.purchasesVariance],
+          ['Consumo teórico taller', report.costVariance.consumptionTheoreticalCost],
+          ['Consumo real taller', report.costVariance.consumptionActualCost],
+          ['Desviación consumo taller', report.costVariance.consumptionVariance],
         ]
       : []),
     ['Cotizaciones en periodo', report.conversion.totalQuotations],

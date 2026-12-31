@@ -66,6 +66,7 @@ import DeliveriesPanel from '@/components/quotes/deliveries-panel';
 import CasesPanel from '@/components/quotes/cases-panel';
 import ProductionInstallCard from '@/components/quotes/production-install-card';
 import { InstallationSection } from '@/components/crm/installation-section';
+import { ConsumptionPanel } from '@/components/quotes/consumption-panel';
 import { QuotationNotes } from '@/components/notes/quotation-notes';
 
 const STATUS_DOT: Record<QuotationStatus, string> = {
@@ -1003,6 +1004,9 @@ export default function QuoteDetailDialog({
                         </span>
                       )}
                     </TabsTrigger>
+                    <TabsTrigger value="consumo" className="text-xs">
+                      Consumo
+                    </TabsTrigger>
                     <TabsTrigger value="posventa" className="text-xs gap-1.5">
                       Posventa
                       {!!detail.summary?.openCasesCount && (
@@ -1045,6 +1049,12 @@ export default function QuoteDetailDialog({
                           : undefined
                       }
                       onChanged={() => void fetchQuotations()}
+                    />
+                  </TabsContent>
+                  <TabsContent value="consumo" className="mt-0">
+                    <ConsumptionPanel
+                      quotationId={detail.id}
+                      cancelled={detail.status === 'CANCELADA'}
                     />
                   </TabsContent>
                   <TabsContent value="posventa" className="mt-0">

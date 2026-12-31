@@ -141,6 +141,19 @@ export interface DebtorRow {
   daysLate: number;
 }
 
+export interface CostVarianceSummary {
+  purchasesCount: number;
+  purchasesEstimatedTotal: number;
+  purchasesActualTotal: number;
+  purchasesVariance: number;
+  purchasesVariancePercent: number;
+  consumptionOrdersCount: number;
+  consumptionTheoreticalCost: number;
+  consumptionActualCost: number;
+  consumptionVariance: number;
+  consumptionVariancePercent: number;
+}
+
 export interface ExecutiveReportDTO {
   period: ReportPeriod;
   periodLabel: string;
@@ -157,6 +170,8 @@ export interface ExecutiveReportDTO {
   };
   /** 2. Gross margins (cost vs net sales); null when user lacks cost visibility */
   margins: MarginsSummary | null;
+  /** Purchase & workshop consumption variance; null when user lacks cost visibility (#65) */
+  costVariance: CostVarianceSummary | null;
   /** 3. Quotation conversion funnel by status */
   conversion: {
     totalQuotations: number;

@@ -28,10 +28,12 @@ model Material {
   quotations     Quotation[]
   maquilaLines   MaquilaLine[]
   maquilaPieces  MaquilaPiece[]
-  bodyProfiles   FinishProfile[] @relation("FinishProfileBody")
-  frontProfiles  FinishProfile[] @relation("FinishProfileFront")
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  bodyProfiles     FinishProfile[]   @relation("FinishProfileBody")
+  frontProfiles    FinishProfile[]   @relation("FinishProfileFront")
+  purchaseItems    PurchaseItem[]
+  consumptionLines ConsumptionLine[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 }
 
 model Hardware {
@@ -41,9 +43,11 @@ model Hardware {
   unitCost       Float
   notes          String?
   active         Boolean             @default(true)
-  furnitureItems FurnitureHardware[]
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  furnitureItems   FurnitureHardware[]
+  purchaseItems    PurchaseItem[]
+  consumptionLines ConsumptionLine[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 }
 
 model Furniture {
@@ -395,8 +399,10 @@ model Quotation {
   internalNotes           Note[]
   tasks                   Task[]
   installation            Installation?
+  purchases               Purchase[]
+  consumptionLines        ConsumptionLine[]
   createdAt               DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  updatedAt               DateTime             @updatedAt
 }
 
 /// Bitácora de cambios de estado de un documento (quién, de qué a qué, cuándo)
@@ -975,4 +981,97 @@ model Installation {
   updatedAt     DateTime  @updatedAt
 
   @@index([status, scheduledDate])
+}
+
+/// Proveedor de tableros, cubiertas, cintillas o herrajes (#65)
+model Supplier {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  contactName String?
+  phone       String?
+  email       String?
+  notes       String?
+  active      Boolean    @default(true)
+  purchases   Purchase[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+/// Orden de compra a proveedor con folio CMP-YYYY-NNNN (#65)
+model Purchase {
+  id             String         @id @default(cuid())
+  folio          String         @unique
+  supplierId     String
+  supplier       Supplier       @relation(fields: [supplierId], references: [id])
+  quotationId    String?
+  quotation      Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  /// ORDENADA | RECIBIDA | CANCELADA
+  status         String         @default("ORDENADA")
+  /// Fecha de orden YYYY-MM-DD (hora de México)
+  orderedDate    String
+  /// Fecha estimada de entrega YYYY-MM-DD
+  expectedDate   String?
+  /// Fecha real de recepción YYYY-MM-DD
+  receivedDate   String?
+  estimatedTotal Float          @default(0)
+  actualTotal    Float?
+  invoiceNumber  String?
+  notes          String?
+  createdById    String?
+  createdByName  String?
+  items          PurchaseItem[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([status, expectedDate])
+  @@index([supplierId])
+  @@index([quotationId])
+}
+
+/// Partida estimada vs recibida de una orden de compra (#65)
+model PurchaseItem {
+  id                String    @id @default(cuid())
+  purchaseId        String
+  purchase          Purchase  @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  /// TABLERO | CUBIERTA | CINTILLA | HERRAJE | OTRO
+  kind              String    @default("TABLERO")
+  materialId        String?
+  material          Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  hardwareId        String?
+  hardware          Hardware? @relation(fields: [hardwareId], references: [id], onDelete: SetNull)
+  description       String
+  unit              String    @default("Hoja")
+  estimatedQty      Float
+  estimatedUnitCost Float
+  receivedQty       Float?
+  actualUnitCost    Float?
+  notes             String?
+  order             Int       @default(0)
+
+  @@index([purchaseId, order])
+}
+
+/// Consumo real en taller comparado contra el teórico del pedido (#65)
+model ConsumptionLine {
+  id             String    @id @default(cuid())
+  quotationId    String
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  /// TABLERO | CUBIERTA | CINTILLA | HERRAJE | OTRO
+  kind           String    @default("TABLERO")
+  materialId     String?
+  material       Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  hardwareId     String?
+  hardware       Hardware? @relation(fields: [hardwareId], references: [id], onDelete: SetNull)
+  description    String
+  unit           String    @default("Hoja")
+  theoreticalQty Float     @default(0)
+  actualQty      Float     @default(0)
+  unitCost       Float     @default(0)
+  notes          String?
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([quotationId])
 }

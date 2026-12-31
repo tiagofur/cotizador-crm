@@ -165,6 +165,7 @@ export default function CalendarTab({ onNavigate }: TabProps) {
       ENTREGA_REALIZADA: 0,
       INSTALACION: 0,
       LEVANTAMIENTO: 0,
+      COMPRA: 0,
       POSVENTA: 0,
     };
     for (const ev of data?.events ?? []) {

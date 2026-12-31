@@ -192,6 +192,14 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-install.db bun scripts/e2e-installation-board.ts
           rm -f /tmp/ci-install.db /tmp/ci-install.db-shm /tmp/ci-install.db-wal
 
+      - name: E2E de compras a proveedor y consumo en taller
+        run: |
+          rm -f /tmp/ci-purchases.db /tmp/ci-purchases.db-shm /tmp/ci-purchases.db-wal
+          DATABASE_URL=file:/tmp/ci-purchases.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-purchases.db bun scripts/e2e-purchases-consumption.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-purchases.db bun scripts/e2e-purchases-consumption.ts
+          rm -f /tmp/ci-purchases.db /tmp/ci-purchases.db-shm /tmp/ci-purchases.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts
 

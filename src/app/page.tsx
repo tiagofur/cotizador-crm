@@ -22,6 +22,7 @@ import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
 import TasksTab from '@/components/tabs/TasksTab';
 import ReportsTab from '@/components/tabs/ReportsTab';
+import PurchasesTab from '@/components/tabs/PurchasesTab';
 import { TaskHost } from '@/components/tasks/task-host';
 import ChangePasswordDialog from '@/components/account/change-password-dialog';
 import GlobalSearch from '@/components/layout/global-search';
@@ -49,6 +50,7 @@ import {
   Scissors,
   Search,
   Settings2,
+  ShoppingCart,
   Store,
   Users,
 } from 'lucide-react';
@@ -70,6 +72,7 @@ export type TabId =
   | 'reportes'
   | 'clientes'
   | 'distribuidores'
+  | 'compras'
   | 'config';
 
 export interface NavigateOptions {
@@ -115,6 +118,7 @@ const TABS: {
   { id: 'distribuidores', label: 'Distribuidores', group: 'comercial', icon: Store, roles: ['ADMIN', 'TIENDA'] },
   { id: 'muebles', label: 'Muebles', group: 'admin', icon: Armchair, roles: ['ADMIN'] },
   { id: 'catalogo', label: 'Catálogo', group: 'admin', icon: Boxes, roles: ['ADMIN'] },
+  { id: 'compras', label: 'Compras', group: 'admin', icon: ShoppingCart, roles: ['ADMIN'] },
   { id: 'config', label: 'Configuración', group: 'admin', icon: Settings2, roles: ['ADMIN'] },
 ];
 
@@ -455,6 +459,8 @@ export default function Home() {
         return allowed('muebles') ? <FurnitureTab {...props} /> : null;
       case 'catalogo':
         return allowed('catalogo') ? <CatalogTab {...props} /> : null;
+      case 'compras':
+        return allowed('compras') ? <PurchasesTab {...props} /> : null;
       case 'config':
         return allowed('config') ? <SettingsTab {...props} /> : null;
     }

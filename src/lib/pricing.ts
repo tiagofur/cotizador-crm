@@ -273,6 +273,8 @@ export interface QuoteTotalsInput {
   laborPerUnit: number;
   ivaRate: number;
   distributorDiscount: number;
+  /** Optional commercial discount (decimal 0..0.9; separate from distributor pricing). */
+  discountPercent?: number;
   countertopFactor: number;
   countertopMultipleM: number;
   /** Costo por metro guardado de la cubierta: se usa si la cubierta elegida es la misma */
@@ -288,6 +290,7 @@ export interface QuoteTotals {
   countertopMlBillable: number;
   countertopCost: number;
   countertopSale: number;
+  discountAmount: number;
   subtotalSale: number;
   ivaAmount: number;
   totalWithIva: number;
@@ -356,7 +359,10 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
   const countertopCost = keepCountertop ? frozenCountertop!.cost : round2(countertopCostRaw);
   const countertopSale = keepCountertop ? frozenCountertop!.sale : round2(countertopCostRaw * countertopFactor);
 
-  const subtotalSale = round2(furnitureSale + countertopSale);
+  const grossSubtotal = round2(furnitureSale + countertopSale);
+  const discountRate = Math.max(0, Math.min(0.9, input.discountPercent ?? 0));
+  const discountAmount = discountRate > 0 ? round2(grossSubtotal * discountRate) : 0;
+  const subtotalSale = discountRate > 0 ? round2(grossSubtotal - discountAmount) : grossSubtotal;
   const ivaAmount = round2(subtotalSale * ivaRate);
   const totalWithIva = round2(subtotalSale + ivaAmount);
 
@@ -375,6 +381,7 @@ export function computeQuoteTotals(input: QuoteTotalsInput): QuoteTotals {
     countertopMlBillable,
     countertopCost,
     countertopSale,
+    discountAmount,
     subtotalSale,
     ivaAmount,
     totalWithIva,

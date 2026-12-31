@@ -129,5 +129,12 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-order-delays.db bun scripts/e2e-order-delays.ts
           rm -f /tmp/ci-order-delays.db /tmp/ci-order-delays.db-shm /tmp/ci-order-delays.db-wal
 
+      - name: E2E de tope de descuento y aprobación ADMIN
+        run: |
+          rm -f /tmp/ci-discount-approval.db /tmp/ci-discount-approval.db-shm /tmp/ci-discount-approval.db-wal
+          DATABASE_URL=file:/tmp/ci-discount-approval.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-discount-approval.db bun scripts/e2e-discount-approval.ts
+          rm -f /tmp/ci-discount-approval.db /tmp/ci-discount-approval.db-shm /tmp/ci-discount-approval.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

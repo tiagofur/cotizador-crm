@@ -6,6 +6,8 @@ import { buildItemSnapshot, type ItemSnapshot } from '@/lib/server/quotation-sna
 import type { Prisma } from '@prisma/client';
 import { nextSequentialFolio, type FolioSource } from '@/lib/server/folios';
 import type { CutPlanConfigInput } from '@/lib/types';
+import { normalizeDiscountPercent, resolveDiscountApprovalOnSave } from '@/lib/discount-rules';
+import { round2 } from '@/lib/num';
 
 export const furnitureInclude = {
   pieces: { orderBy: { order: 'asc' as const }, include: { material: true } },
@@ -116,6 +118,8 @@ export interface QuotationCreateInput {
   applyDistributor: boolean;
   /** Descuento distribuidor efectivo (0-1); default: el de Configuración */
   distributorDiscount?: number;
+  /** Descuento comercial general (0..0.9); distinto al precio distribuidor */
+  discountPercent?: number;
   factor?: number;
   laborPerUnit?: number;
   items: { furnitureId: string; qty: number }[];
@@ -179,7 +183,11 @@ function withEffectiveCost<M extends { type?: string; costPerM2: number | null; 
 /** Código consecutivo de pedido: PED-YYYY-NNNN */
 
 /** Actualiza una cotización. Pedidos (orderCode) crean una revisión del estado anterior. */
-export async function updateQuotationFromInput(id: string, input: QuotationCreateInput & { revisionNote?: string | null }) {
+export async function updateQuotationFromInput(
+  id: string,
+  input: QuotationCreateInput & { revisionNote?: string | null },
+  actor?: { name: string; role: string } | null
+) {
   const existing = await db.quotation.findUnique({ where: { id }, include: { items: { orderBy: { id: 'asc' } }, maquilaLines: { include: maquilaLineInclude } } });
   if (!existing) throw new Error('Cotización no encontrada');
 
@@ -202,6 +210,28 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
 
   const esMaquila = kind === 'MAQUILA';
   const keep = input.pricing === 'keep';
+  const settingsForDiscount = await getSettings();
+  const effectiveDiscountPct = input.applyDistributor
+    ? 0
+    : input.discountPercent !== undefined
+      ? normalizeDiscountPercent(input.discountPercent)
+      : normalizeDiscountPercent(existing.discountPercent);
+  const approval = resolveDiscountApprovalOnSave({
+    role: actor?.role,
+    source: existing.source,
+    discountPercent: effectiveDiscountPct,
+    maxTiendaDiscountPercent: settingsForDiscount.maxTiendaDiscountPercent ?? 0.1,
+    actorName: actor?.name,
+    isOrder: esPedido,
+    prev: {
+      discountPercent: existing.discountPercent,
+      discountApproval: existing.discountApproval,
+      discountApprovalRequestedBy: existing.discountApprovalRequestedBy,
+      discountApprovalBy: existing.discountApprovalBy,
+      discountApprovalAt: existing.discountApprovalAt,
+      discountApprovalNote: existing.discountApprovalNote,
+    },
+  });
 
   const ops: Prisma.PrismaPromise<unknown>[] = [];
 
@@ -266,8 +296,19 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
           edgeBandUnitCost: bandRate,
           materialsTotal: totals.materialsTotal,
           servicesTotal: totals.servicesTotal,
-          ivaAmount: totals.ivaAmount,
-          totalWithIva: totals.totalWithIva,
+          discountPercent: effectiveDiscountPct,
+          discountApproval: approval.discountApproval,
+          discountApprovalRequestedBy: approval.discountApprovalRequestedBy,
+          discountApprovalBy: approval.discountApprovalBy,
+          discountApprovalAt: approval.discountApprovalAt,
+          discountApprovalNote: approval.discountApprovalNote,
+          ...(approval.forceDraft ? { status: 'BORRADOR' } : {}),
+          ivaAmount: effectiveDiscountPct > 0
+            ? round2((totals.materialsTotal + totals.servicesTotal) * (1 - effectiveDiscountPct) * settingsForDiscount.ivaRate)
+            : totals.ivaAmount,
+          totalWithIva: effectiveDiscountPct > 0
+            ? round2((totals.materialsTotal + totals.servicesTotal) * (1 - effectiveDiscountPct) * (1 + settingsForDiscount.ivaRate))
+            : totals.totalWithIva,
           ...(input.estimatedDeliveryAt !== undefined
             ? { estimatedDeliveryAt: parseDeliveryDate(input.estimatedDeliveryAt) }
             : {}),
@@ -348,6 +389,13 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
           factorSnapshot: factor,
           laborSnapshot: labor,
           distributorSnapshot: distributorDiscount,
+          discountPercent: effectiveDiscountPct,
+          discountApproval: approval.discountApproval,
+          discountApprovalRequestedBy: approval.discountApprovalRequestedBy,
+          discountApprovalBy: approval.discountApprovalBy,
+          discountApprovalAt: approval.discountApprovalAt,
+          discountApprovalNote: approval.discountApprovalNote,
+          ...(approval.forceDraft ? { status: 'BORRADOR' } : {}),
           furnitureCost: totals.furnitureCost,
           furnitureSale: totals.furnitureSale,
           countertopMl: totals.countertopMlBillable,
@@ -475,6 +523,7 @@ export async function computeQuotation(input: QuotationCreateInput, frozen: Froz
   }
 
   const distributorDiscount = input.distributorDiscount ?? settings.distributorDiscount;
+  const discountPercent = input.applyDistributor ? 0 : normalizeDiscountPercent(input.discountPercent);
 
   const totals = computeQuoteTotals({
     items: itemsForCalc,
@@ -485,6 +534,7 @@ export async function computeQuotation(input: QuotationCreateInput, frozen: Froz
     laborPerUnit: labor,
     ivaRate: settings.ivaRate,
     distributorDiscount,
+    discountPercent,
     countertopFactor: settings.countertopFactor,
     countertopMultipleM: settings.countertopMultipleM,
     frozenCountertop: frozen?.countertop ?? null,
@@ -604,15 +654,32 @@ async function deliveryDateFor(
   return new Date(Date.now() + Math.max(0, days ?? 0) * 86400000);
 }
 
-export async function createQuotationFromInput(input: QuotationCreateInput) {
-  return withUniqueRetry(() => createQuotationFromInputOnce(input));
+export async function createQuotationFromInput(
+  input: QuotationCreateInput,
+  actor?: { name: string; role: string } | null
+) {
+  return withUniqueRetry(() => createQuotationFromInputOnce(input, actor));
 }
 
-async function createQuotationFromInputOnce(input: QuotationCreateInput) {
-  if ((input.kind ?? 'MUEBLE') === 'MAQUILA') return createMaquilaFromInput(input);
+async function createQuotationFromInputOnce(
+  input: QuotationCreateInput,
+  actor?: { name: string; role: string } | null
+) {
+  if ((input.kind ?? 'MUEBLE') === 'MAQUILA') return createMaquilaFromInput(input, actor);
 
   const { factor, labor, distributorDiscount, totals, snapshots } = await computeQuotation(input);
   const estimatedDeliveryAt = await deliveryDateFor('MUEBLE', input.estimatedDeliveryAt);
+  const settingsForDiscount = await getSettings();
+  const effectiveDiscountPct = input.applyDistributor ? 0 : normalizeDiscountPercent(input.discountPercent);
+  const resolvedSource = input.source === 'PORTAL' ? 'PORTAL' : input.source === 'DISTRIBUIDOR' ? 'DISTRIBUIDOR' : 'TIENDA';
+  const approval = resolveDiscountApprovalOnSave({
+    role: actor?.role,
+    source: resolvedSource,
+    discountPercent: effectiveDiscountPct,
+    maxTiendaDiscountPercent: settingsForDiscount.maxTiendaDiscountPercent ?? 0.1,
+    actorName: actor?.name,
+    isOrder: false,
+  });
 
   const folio = await nextFolio();
   const esPortal = input.source === 'PORTAL';
@@ -621,7 +688,7 @@ async function createQuotationFromInputOnce(input: QuotationCreateInput) {
       clientId: input.clientId ?? null,
       folio,
       kind: 'MUEBLE',
-      source: input.source === 'PORTAL' ? 'PORTAL' : input.source === 'DISTRIBUIDOR' ? 'DISTRIBUIDOR' : 'TIENDA',
+      source: resolvedSource,
       clientName: input.clientName,
       clientPhone: input.clientPhone ?? null,
       clientEmail: input.clientEmail ?? null,
@@ -634,6 +701,12 @@ async function createQuotationFromInputOnce(input: QuotationCreateInput) {
       factorSnapshot: factor,
       laborSnapshot: labor,
       distributorSnapshot: distributorDiscount,
+      discountPercent: effectiveDiscountPct,
+      discountApproval: approval.discountApproval,
+      discountApprovalRequestedBy: approval.discountApprovalRequestedBy,
+      discountApprovalBy: approval.discountApprovalBy,
+      discountApprovalAt: approval.discountApprovalAt,
+      discountApprovalNote: approval.discountApprovalNote,
       status: esPortal ? 'SOLICITUD' : 'BORRADOR',
       rev: 1,
       estimatedDeliveryAt,
@@ -672,10 +745,14 @@ async function createQuotationFromInputOnce(input: QuotationCreateInput) {
 }
 
 /** Crea una cotización de maquila: folio MAQ-, líneas de material con snapshot de costos */
-async function createMaquilaFromInput(input: QuotationCreateInput) {
+async function createMaquilaFromInput(
+  input: QuotationCreateInput,
+  actor?: { name: string; role: string } | null
+) {
+  const settingsForDiscount = await getSettings();
   // Solicitud del portal (venta directa) sin pasadas capturadas: se estiman con el promedio por hoja
   if (input.source === 'PORTAL' && input.cutQty === undefined && input.cutsEstimated && !input.maquilaPieces?.length) {
-    const settings = await getSettings();
+    const settings = settingsForDiscount;
     const totalSheets = (input.maquilaLines ?? []).reduce((acc, l) => acc + Math.max(0, Math.round(l.sheetsQty || 0)), 0);
     input = { ...input, cutQty: Math.round(totalSheets * (settings.avgCutsPerSheet || 0)) };
   }
@@ -683,6 +760,16 @@ async function createMaquilaFromInput(input: QuotationCreateInput) {
   const { cutRate, bandRate, totals, matMap, derivedLines, byPieces, cutsEstimated, sheetsEstimated } =
     await computeMaquilaQuotation(input);
   const estimatedDeliveryAt = await deliveryDateFor('MAQUILA', input.estimatedDeliveryAt);
+  const effectiveDiscountPct = normalizeDiscountPercent(input.discountPercent);
+  const resolvedSource = input.source === 'PORTAL' ? 'PORTAL' : 'TIENDA';
+  const approval = resolveDiscountApprovalOnSave({
+    role: actor?.role,
+    source: resolvedSource,
+    discountPercent: effectiveDiscountPct,
+    maxTiendaDiscountPercent: settingsForDiscount.maxTiendaDiscountPercent ?? 0.1,
+    actorName: actor?.name,
+    isOrder: false,
+  });
 
   const folio = await nextMaquilaFolio();
   const quotation = await db.quotation.create({
@@ -690,7 +777,7 @@ async function createMaquilaFromInput(input: QuotationCreateInput) {
       clientId: input.clientId ?? null,
       folio,
       kind: 'MAQUILA',
-      source: input.source === 'PORTAL' ? 'PORTAL' : 'TIENDA',
+      source: resolvedSource,
       clientName: input.clientName,
       clientPhone: input.clientPhone ?? null,
       clientEmail: input.clientEmail ?? null,
@@ -707,8 +794,18 @@ async function createMaquilaFromInput(input: QuotationCreateInput) {
       edgeBandUnitCost: bandRate,
       materialsTotal: totals.materialsTotal,
       servicesTotal: totals.servicesTotal,
-      ivaAmount: totals.ivaAmount,
-      totalWithIva: totals.totalWithIva,
+      discountPercent: effectiveDiscountPct,
+      discountApproval: approval.discountApproval,
+      discountApprovalRequestedBy: approval.discountApprovalRequestedBy,
+      discountApprovalBy: approval.discountApprovalBy,
+      discountApprovalAt: approval.discountApprovalAt,
+      discountApprovalNote: approval.discountApprovalNote,
+      ivaAmount: effectiveDiscountPct > 0
+        ? round2((totals.materialsTotal + totals.servicesTotal) * (1 - effectiveDiscountPct) * settingsForDiscount.ivaRate)
+        : totals.ivaAmount,
+      totalWithIva: effectiveDiscountPct > 0
+        ? round2((totals.materialsTotal + totals.servicesTotal) * (1 - effectiveDiscountPct) * (1 + settingsForDiscount.ivaRate))
+        : totals.totalWithIva,
       maquilaLines: {
         create: derivedLines.map((ln, i) => ({
           materialId: ln.materialId,

@@ -23,10 +23,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, profileOf, settingsLike } from '@/lib/store';
+import { useSession } from '@/lib/use-session';
 import type { Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { STATUS_LABELS } from '@/lib/types';
 import { conversionProblem, statusOptions } from '@/lib/quotation-status';
 import { getQuoteExpiry, isQuoteExpired } from '@/lib/quote-expiry';
+import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 import { billableTotal } from '@/lib/payments';
 import { dims, formatDate, money, num, toDateInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -118,6 +120,8 @@ export default function QuoteDetailDialog({
   const catalog = useAppStore((s) => s.catalog);
   const quotations = useAppStore((s) => s.quotations);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
+  const { user } = useSession();
+  const isAdmin = user?.role === 'ADMIN';
 
   const detail = useMemo(
     () => quotations.find((qt) => qt.id === detailId) ?? null,
@@ -166,7 +170,36 @@ export default function QuoteDetailDialog({
   const savedDelivery = detail?.estimatedDeliveryAt ? toDateInput(detail.estimatedDeliveryAt) : '';
   const [deliveryEdit, setDeliveryEdit] = useState<{ id: string | null; value: string } | null>(null);
   const [renewing, setRenewing] = useState(false);
+  const [approvalNote, setApprovalNote] = useState('');
+  const [decidingDiscount, setDecidingDiscount] = useState<'APPROVE' | 'REJECT' | null>(null);
   const deliveryDraft = deliveryEdit && deliveryEdit.id === detailId ? deliveryEdit.value : savedDelivery;
+
+  async function decideDiscount(qt: QuotationDTO, decision: 'APPROVE' | 'REJECT') {
+    setDecidingDiscount(decision);
+    try {
+      const res = await fetch(`/api/quotations/${qt.id}/discount-approval`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note: approvalNote.trim() || null }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || 'No se pudo procesar la aprobación de descuento');
+        return;
+      }
+      setApprovalNote('');
+      await fetchQuotations();
+      toast.success(
+        decision === 'APPROVE'
+          ? `Descuento de ${qt.folio} aprobado`
+          : `Descuento de ${qt.folio} rechazado`
+      );
+    } catch {
+      toast.error('No se pudo procesar la aprobación de descuento');
+    } finally {
+      setDecidingDiscount(null);
+    }
+  }
 
   async function renewQuote(qt: QuotationDTO) {
     setRenewing(true);
@@ -249,6 +282,63 @@ export default function QuoteDetailDialog({
     const expiry = getQuoteExpiry(qt);
     return (
     <div className="space-y-4">
+      {qt.discountApproval && (
+        <div
+          className={cn(
+            'rounded-lg border px-3 py-2.5 text-xs space-y-2',
+            qt.discountApproval === 'PENDIENTE'
+              ? 'border-amber-300 bg-amber-50 text-amber-900'
+              : qt.discountApproval === 'RECHAZADO'
+                ? 'border-rose-200 bg-rose-50 text-rose-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p>
+              <strong>
+                Descuento ({Math.round((qt.discountPercent ?? 0) * 1000) / 10}%):{' '}
+                {qt.discountApproval === 'PENDIENTE'
+                  ? 'pendiente de aprobación'
+                  : qt.discountApproval === 'RECHAZADO'
+                    ? 'rechazado'
+                    : 'aprobado'}
+              </strong>
+              {qt.discountApprovalRequestedBy && ` · solicitado por ${qt.discountApprovalRequestedBy}`}
+              {qt.discountApprovalBy && ` · ${qt.discountApprovalBy}`}
+              {qt.discountApprovalNote && ` · «${qt.discountApprovalNote}»`}
+            </p>
+          </div>
+          {isAdmin && (qt.discountApproval === 'PENDIENTE' || qt.discountApproval === 'RECHAZADO') && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Input
+                value={approvalNote}
+                onChange={(e) => setApprovalNote(e.target.value)}
+                placeholder="Nota opcional de aprobación/rechazo…"
+                className="h-7 flex-1 min-w-[180px] bg-white text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={decidingDiscount !== null}
+                onClick={() => void decideDiscount(qt, 'APPROVE')}
+                className="h-7 bg-emerald-700 text-xs text-white hover:bg-emerald-800"
+              >
+                {decidingDiscount === 'APPROVE' ? 'Aprobando…' : 'Aprobar descuento'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={decidingDiscount !== null}
+                onClick={() => void decideDiscount(qt, 'REJECT')}
+                className="h-7 border-rose-300 bg-white text-xs text-rose-700 hover:bg-rose-100"
+              >
+                {decidingDiscount === 'REJECT' ? 'Rechazando…' : 'Rechazar'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {expiry.state === 'EXPIRED' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
           <div className="flex items-start gap-2">
@@ -1012,11 +1102,17 @@ export default function QuoteDetailDialog({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuItem onSelect={() => openPdf(detail.id, true)}>
+                    <DropdownMenuItem
+                      disabled={isDiscountApprovalBlocked(detail)}
+                      onSelect={() => openPdf(detail.id, true)}
+                    >
                       <FileText className="text-amber-600" aria-hidden />
                       PDF con precios
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => openPdf(detail.id, false)}>
+                    <DropdownMenuItem
+                      disabled={isDiscountApprovalBlocked(detail)}
+                      onSelect={() => openPdf(detail.id, false)}
+                    >
                       <FileText className="text-stone-400" aria-hidden />
                       {detail.kind === 'MAQUILA'
                         ? detail.maquilaPieces.length > 0
@@ -1061,11 +1157,12 @@ export default function QuoteDetailDialog({
                 {!detail.orderCode ? (
                   <Button
                     size="sm"
-                    disabled={!!conversionProblem(detail) || isQuoteExpired(detail) || orderingId === detail.id}
+                    disabled={!!conversionProblem(detail) || isQuoteExpired(detail) || isDiscountApprovalBlocked(detail) || orderingId === detail.id}
                     title={
-                      isQuoteExpired(detail)
+                      discountBlockMessage(detail) ??
+                      (isQuoteExpired(detail)
                         ? 'Cotización vencida: renueva su vigencia antes de convertirla en pedido'
-                        : conversionProblem(detail) ?? 'Convertir cotización en pedido'
+                        : conversionProblem(detail) ?? 'Convertir cotización en pedido')
                     }
                     onClick={() => void onGenerateOrder(detail)}
                     className="bg-emerald-700 text-white hover:bg-emerald-800"

@@ -259,6 +259,7 @@ export interface SettingsDTO {
   saleFactor: number;
   ivaRate: number;
   distributorDiscount: number;
+  maxTiendaDiscountPercent: number;
   laborPerUnit: number;
   countertopMultipleM: number;
   countertopFactor: number;
@@ -420,6 +421,8 @@ export interface QuotationOperationalSummary {
   delay?: OrderDelaySummary | null;
 }
 
+export type DiscountApprovalStatus = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+
 export interface QuotationDTO {
   id: string;
   folio: string;
@@ -455,6 +458,12 @@ export interface QuotationDTO {
   countertopMlOverride: number | null;
   applyDistributor: boolean;
   distributorSnapshot: number | null;
+  discountPercent?: number;
+  discountApproval?: DiscountApprovalStatus | null;
+  discountApprovalRequestedBy?: string | null;
+  discountApprovalBy?: string | null;
+  discountApprovalAt?: string | null;
+  discountApprovalNote?: string | null;
   factorSnapshot: number;
   laborSnapshot: number;
   status: QuotationStatus;
@@ -627,6 +636,7 @@ export interface QuotationInput {
   countertopMaterialId?: string | null;
   countertopMlOverride?: number | null;
   applyDistributor: boolean;
+  discountPercent?: number;
   /** Descuento distribuidor efectivo (0-1); default: el de Configuración */
   distributorDiscount?: number;
   /** Nota para la bitácora de revisiones (solo pedidos) */

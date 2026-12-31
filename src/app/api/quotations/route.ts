@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/lib/server/auth';
+import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import { createQuotationFromInput, quotationInclude, type QuotationCreateInput } from '@/lib/server/queries';
 import { round2, sanitizeNums } from '@/lib/num';
@@ -204,7 +204,8 @@ export async function POST(req: NextRequest) {
     const input = (await req.json()) as QuotationCreateInput;
     const problem = await quotationInputProblem(input);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-    const quotation = await createQuotationFromInput(input);
+    const actor = await getAuthUser(req);
+    const quotation = await createQuotationFromInput(input, actor);
     if (quotation.kind === 'MAQUILA' && input.maquilaPieces?.length && input.cutPlanConfig) {
       await persistAppliedCutPlan(quotation.id, input.cutPlanConfig);
     }

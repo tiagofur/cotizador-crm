@@ -8,6 +8,7 @@ import { db } from '@/lib/db';
 import { getSettings, getFinishProfile } from '@/lib/server/queries';
 import { round2 } from '@/lib/num';
 import { PDF_BRAND as BRAND, pdfDate as fmtDate, pdfMoney as money } from '@/lib/server/pdf-brand';
+import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -563,6 +564,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   /* ----- Maquila: layout propio (cotización u hoja de corte) ----- */
   const qMaquila = await db.quotation.findUnique({ where: { id }, include: maquilaInclude });
   if (qMaquila && (qMaquila.kind as string) === 'MAQUILA') {
+    if (isDiscountApprovalBlocked(qMaquila)) {
+      return NextResponse.json(
+        { error: discountBlockMessage(qMaquila), code: 'DISCOUNT_APPROVAL_REQUIRED' },
+        { status: 409 }
+      );
+    }
     const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `Maquila ${qMaquila.folio}`, Author: settings.companyName } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
@@ -637,6 +644,12 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const q = await db.quotation.findUnique({ where: { id }, include: quotationInclude });
   if (!q) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
+  if (isDiscountApprovalBlocked(q)) {
+    return NextResponse.json(
+      { error: discountBlockMessage(q), code: 'DISCOUNT_APPROVAL_REQUIRED' },
+      { status: 409 }
+    );
+  }
   const finishProfile = await getFinishProfile(q.finish);
 
   const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `Cotización ${q.folio}`, Author: settings.companyName } });
@@ -644,9 +657,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
-  const subtotal = q.furnitureSale + q.countertopSale;
+  const grossSubtotal = q.furnitureSale + q.countertopSale;
   // Pedido de distribuidor: el destinatario es el distribuidor y solo ve su precio
   const isDistributor = q.source === 'DISTRIBUIDOR';
+  const subtotal = !isDistributor && q.discountPercent > 0
+    ? round2(grossSubtotal * (1 - q.discountPercent))
+    : grossSubtotal;
   const discount = q.distributorSnapshot ?? settings.distributorDiscount;
   const keep = 1 - (isDistributor ? discount : 0);
 

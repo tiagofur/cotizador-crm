@@ -106,6 +106,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   const [factorStr, setFactorStr] = useState('');
   const [laborStr, setLaborStr] = useState('');
   const [applyDistributor, setApplyDistributor] = useState(false);
+  const [commercialDiscountStr, setCommercialDiscountStr] = useState('0');
   const [includesInstallation, setIncludesInstallation] = useState(false);
   /** Al editar: conservar los precios guardados (default) o recotizar con el catálogo de hoy */
   const [pricingMode, setPricingMode] = useState<'keep' | 'current'>('keep');
@@ -200,6 +201,11 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     setFactorStr(String(eq.factorSnapshot));
     setLaborStr(String(eq.laborSnapshot));
     setApplyDistributor(eq.applyDistributor);
+    setCommercialDiscountStr(
+      eq.discountPercent != null && eq.discountPercent > 0
+        ? String(Math.round(eq.discountPercent * 10000) / 100)
+        : '0'
+    );
     setIncludesInstallation(!!eq.includesInstallation);
     setPricingMode('keep');
     const lines: CartLine[] = [];
@@ -252,6 +258,15 @@ export default function QuoterTab({ onNavigate }: TabProps) {
         : null,
     [editingQuotation, effectiveFinish]
   );
+  const commercialDiscountRate = useMemo(() => {
+    if (applyDistributor) return 0;
+    const n = Number(commercialDiscountStr.trim().replace(',', '.'));
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(0.9, n / 100);
+  }, [applyDistributor, commercialDiscountStr]);
+  const maxTiendaCap = catalog?.settings.maxTiendaDiscountPercent ?? 0.1;
+  const exceedsCap = !applyDistributor && user?.role !== 'ADMIN' && commercialDiscountRate > maxTiendaCap + 1e-6;
+
   const computeWith = (useFrozen: boolean) => {
     const settings = settingsLike(catalog);
     const profile = profileOf(catalog, effectiveFinish);
@@ -279,6 +294,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
       laborPerUnit: Number.isFinite(laborNum) && laborNum >= 0 ? laborNum : settings.laborPerUnit,
       ivaRate: settings.ivaRate,
       distributorDiscount: effectiveDiscount,
+      discountPercent: commercialDiscountRate,
       countertopFactor: settings.countertopFactor,
       countertopMultipleM: settings.countertopMultipleM,
       frozenCountertop: fz?.countertop ?? null,
@@ -286,16 +302,16 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   };
   const totals = useMemo(
     () => computeWith(pricingMode === 'keep'),
-    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen, pricingMode]
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, commercialDiscountRate, frozen, pricingMode]
   );
   /** Total con el catálogo de hoy, para mostrar cuánto cambiaría al recotizar */
   const currentTotals = useMemo(
     () => (frozen ? computeWith(false) : null),
-    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen]
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, commercialDiscountRate, frozen]
   );
   const keptTotals = useMemo(
     () => (frozen ? computeWith(true) : null),
-    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, frozen]
+    [catalog, cart, furnitureById, effectiveFinish, countertopId, overrideStr, factorStr, laborStr, effectiveDiscount, commercialDiscountRate, frozen]
   );
   const priceDiff = currentTotals && keptTotals ? currentTotals.totalWithIva - keptTotals.totalWithIva : 0;
 
@@ -455,6 +471,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
             ? parsedOverride
             : null,
         applyDistributor,
+        discountPercent: applyDistributor ? 0 : commercialDiscountRate,
         includesInstallation: selectedClient?.kind === 'DISTRIBUIDOR' ? false : includesInstallation,
         distributorDiscount: applyDistributor ? effectiveDiscount : undefined,
         factor:
@@ -1011,6 +1028,32 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 className="data-[state=checked]:bg-brand-600"
               />
             </div>
+
+            {!applyDistributor && (
+              <div className="space-y-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="commercial-discount" className="text-xs font-medium text-stone-700">
+                    Descuento comercial (%)
+                  </Label>
+                  <Input
+                    id="commercial-discount"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max="90"
+                    step="0.5"
+                    value={commercialDiscountStr}
+                    onChange={(e) => setCommercialDiscountStr(e.target.value)}
+                    className="h-7 w-24 bg-white text-right text-xs tabular-nums"
+                  />
+                </div>
+                {exceedsCap && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                    Supera el tope de tienda ({Math.round(maxTiendaCap * 1000) / 10}%). Se guardará en Borrador pendiente de aprobación de un administrador.
+                  </p>
+                )}
+              </div>
+            )}
 
             {selectedClient?.kind === 'DISTRIBUIDOR' ? (
               <p className="rounded-lg border border-violet-200 bg-violet-50/70 px-3 py-2 text-[11px] text-violet-800">

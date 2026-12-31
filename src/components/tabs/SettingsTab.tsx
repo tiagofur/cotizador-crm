@@ -45,6 +45,7 @@ interface FormState {
   saleFactor: string;
   ivaPercent: string;
   distributorPercent: string;
+  maxTiendaDiscountPct: string;
   laborPerUnit: string;
   countertopFactor: string;
   countertopMultipleM: string;
@@ -74,6 +75,7 @@ function toForm(s: SettingsDTO): FormState {
     saleFactor: String(s.saleFactor ?? 7.5),
     ivaPercent: String(Math.round((s.ivaRate ?? 0.16) * 10000) / 100),
     distributorPercent: String(Math.round((s.distributorDiscount ?? 0.35) * 10000) / 100),
+    maxTiendaDiscountPct: String(Math.round((s.maxTiendaDiscountPercent ?? 0.1) * 10000) / 100),
     laborPerUnit: String(s.laborPerUnit ?? 0),
     countertopFactor: String(s.countertopFactor ?? 4),
     countertopMultipleM: String(s.countertopMultipleM ?? 1.2),
@@ -161,6 +163,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     const saleFactor = parseNum(form.saleFactor, 0);
     const ivaPercent = parseNum(form.ivaPercent, 16);
     const distributorPercent = parseNum(form.distributorPercent, 35);
+    const maxTiendaDiscountPct = parseNum(form.maxTiendaDiscountPct, 10);
     const laborPerUnit = parseNum(form.laborPerUnit, 0);
     const countertopFactor = parseNum(form.countertopFactor, 4);
     const countertopMultipleM = parseNum(form.countertopMultipleM, 1.2);
@@ -189,6 +192,10 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     }
     if (distributorPercent < 0 || distributorPercent > 100) {
       toast.error('El descuento distribuidor debe estar entre 0% y 100%.');
+      return;
+    }
+    if (maxTiendaDiscountPct < 0 || maxTiendaDiscountPct > 90) {
+      toast.error('El tope de descuento de tienda debe estar entre 0% y 90%.');
       return;
     }
     if (countertopMultipleM <= 0) {
@@ -245,6 +252,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
           saleFactor,
           ivaRate: ivaPercent / 100,
           distributorDiscount: distributorPercent / 100,
+          maxTiendaDiscountPercent: maxTiendaDiscountPct / 100,
           laborPerUnit,
           countertopFactor,
           countertopMultipleM,
@@ -443,6 +451,23 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                   className="bg-white"
                 />
                 <p className="text-xs text-stone-500">Precio preferente para distribuidores</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="maxTiendaDiscountPct">Tope de descuento tienda (%)</Label>
+                <Input
+                  id="maxTiendaDiscountPct"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="90"
+                  step="0.5"
+                  value={form.maxTiendaDiscountPct}
+                  onChange={(e) => set('maxTiendaDiscountPct', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">
+                  Descuentos arriba de este tope requieren aprobación de un administrador
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="laborPerUnit">Mano de obra por unidad (MXN)</Label>

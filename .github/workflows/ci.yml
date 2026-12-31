@@ -47,6 +47,16 @@ jobs:
       - name: E2E de seguridad y sesiones
         run: bun scripts/e2e-security.ts
 
+      - name: Sintaxis de scripts/backup-db.sh
+        run: bash -n scripts/backup-db.sh
+
+      - name: E2E de respaldos SQLite (VACUUM INTO e integridad)
+        run: |
+          rm -f /tmp/ci-backup-test.db /tmp/ci-backup-test.db-shm /tmp/ci-backup-test.db-wal
+          DATABASE_URL=file:/tmp/ci-backup-test.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-backup-test.db bun scripts/e2e-backup.ts
+          rm -f /tmp/ci-backup-test.db /tmp/ci-backup-test.db-shm /tmp/ci-backup-test.db-wal
+
       - name: E2E de flujos internos
         run: bun scripts/e2e-flujos-internos.ts
 

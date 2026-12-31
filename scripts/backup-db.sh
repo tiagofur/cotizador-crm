@@ -5,11 +5,17 @@
 # ─────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-CONTAINER="nahu-cocinas"
+CONTAINER="${CONTAINER:-nahu-cocinas}"
 DB_PATH="/app/db/custom.db"
 BACKUP_DIR="${1:-./backups}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_FILE="${BACKUP_DIR}/custom_${TIMESTAMP}.db"
+
+# Require sqlite3 on the host before copying anything (never fall back to a raw copy)
+if ! command -v sqlite3 >/dev/null 2>&1; then
+  echo "❌ sqlite3 is required on the host to build a consistent snapshot."
+  exit 1
+fi
 
 # Ensure backup directory exists
 mkdir -p "$BACKUP_DIR"
@@ -23,19 +29,24 @@ fi
 
 echo "📦 Snapshotting database from container..."
 
-# Use SQLite's backup API via .backup command for a consistent snapshot
-# (safe even while the app is writing to the DB)
-docker exec "$CONTAINER" \
-  sqlite3 "$DB_PATH" ".backup '/tmp/backup.db'" 2>/dev/null \
-  || docker cp "${CONTAINER}:${DB_PATH}" "$BACKUP_FILE"
+# Copy DB together with its WAL to a temporary directory on the host and let SQLite
+# fold the WAL in with VACUUM INTO (a raw copy of custom.db alone can miss recent writes).
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+docker cp "${CONTAINER}:${DB_PATH}" "$TMP_DIR/custom.db"
+docker cp "${CONTAINER}:${DB_PATH}-wal" "$TMP_DIR/custom.db-wal" 2>/dev/null || true
 
-# If sqlite3 wasn't available in the container, fall back to direct copy
-if [ ! -f "$BACKUP_FILE" ]; then
-  docker cp "${CONTAINER}:${DB_PATH}" "$BACKUP_FILE"
+TMP_SNAP="${TMP_DIR}/snapshot.db"
+TMP_SNAP_SQL=${TMP_SNAP//\'/\'\'}
+sqlite3 "$TMP_DIR/custom.db" "VACUUM INTO '${TMP_SNAP_SQL}';"
+
+INTEGRITY=$(sqlite3 "$TMP_SNAP" "PRAGMA integrity_check;" 2>/dev/null || echo "error")
+if [ "$INTEGRITY" != "ok" ]; then
+  echo "❌ Snapshot failed integrity_check: ${INTEGRITY}"
+  exit 1
 fi
 
-# Clean up temp file inside container
-docker exec "$CONTAINER" rm -f /tmp/backup.db 2>/dev/null || true
+mv "$TMP_SNAP" "$BACKUP_FILE"
 
 # Verify the backup
 if [ -f "$BACKUP_FILE" ]; then

@@ -1,21 +1,22 @@
 /* Dump Excel structure: sheet names, dimensions, and first rows of each sheet */
-import * as XLSX from 'xlsx';
+import fs from 'fs';
+import { indexToCol, readXlsx } from '../src/lib/server/xlsx';
 
 const path = '/home/z/my-project/upload/Cotizador_Muebles_Auditado.xlsx';
-const wb = XLSX.readFile(path, { cellDates: false });
+const wb = readXlsx(fs.readFileSync(path));
 
 console.log('=== SHEETS ===');
-for (const name of wb.SheetNames) {
-  const ws = wb.Sheets[name];
-  const ref = ws['!ref'] || 'EMPTY';
+for (const name of wb.sheetNames) {
+  const ws = wb.sheets[name];
+  const ref = ws.maxRow > 0 ? `A1:${indexToCol(Math.max(0, ws.maxCol - 1))}${ws.maxRow}` : 'EMPTY';
   console.log(`- "${name}" range=${ref}`);
 }
 
 // Dump a compact preview of each sheet (first 12 rows, all cols)
-for (const name of wb.SheetNames) {
-  const ws = wb.Sheets[name];
+for (const name of wb.sheetNames) {
+  const ws = wb.sheets[name];
   console.log(`\n===== SHEET: ${name} =====`);
-  const rows: unknown[][] = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, defval: null });
+  const rows = ws.rows.filter((r) => r.some((c) => c !== null && String(c).trim() !== ''));
   const maxRows = Math.min(rows.length, 14);
   for (let r = 0; r < maxRows; r++) {
     const row = rows[r];

@@ -4,7 +4,7 @@
      DATABASE_URL=file:/tmp/copy.db bunx prisma db push --skip-generate
      DATABASE_URL=file:/tmp/copy.db bun scripts/e2e-pedidos-congelados.ts */
 import { NextRequest } from 'next/server';
-import * as XLSX from 'xlsx';
+import { readXlsx } from '@/lib/server/xlsx';
 import { db } from '@/lib/db';
 import { createSession, hashPassword } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
@@ -105,11 +105,11 @@ async function main() {
     const hw = await getMuebleHardware(created.id);
     check(hw.length === 1 && hw[0].qty === 4 && !hw[0].name.includes('NUEVA'), 'la lista de herrajes es la vendida (4 bisagras, nombre original)', `${hw[0]?.qty} ${hw[0]?.name}`);
     const xls = await excelRoute(send('GET', `/api/quotations/${created.id}/excel`, cookie), P(created.id));
-    const wb = XLSX.read(Buffer.from(await xls.arrayBuffer()));
-    const piezas = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets.PIEZAS, { header: 1 });
+    const wb = readXlsx(new Uint8Array(await xls.arrayBuffer()));
+    const piezas = wb.sheets.PIEZAS.rows;
     const latRow = piezas.find((r) => r[3] === 'Lateral');
     check(latRow?.[6] === 720, 'el Excel de producción lista el lateral vendido (720 mm)', String(latRow?.[6]));
-    const resumen = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets.RESUMEN, { header: 1 });
+    const resumen = wb.sheets.RESUMEN.rows;
     check(resumen.some((r) => r[0] === 'Despiece' && String(r[1]).includes('Copia guardada')), 'el Excel indica que usa la copia guardada');
 
     /* ---------- 5. Agregar un mueble: el nuevo toma precio de hoy, el viejo conserva ---------- */
@@ -133,7 +133,7 @@ async function main() {
     const old = await body(await createQuotation(send('POST', '/api/quotations', cookie, { ...base, items: [{ furnitureId: G.id, qty: 1 }] })));
     await db.quotationItem.updateMany({ where: { quotationId: old.id }, data: { snapshotJson: null } });
     const xlsOld = await excelRoute(send('GET', `/api/quotations/${old.id}/excel`, cookie), P(old.id));
-    const resOld = XLSX.utils.sheet_to_json<(string | number)[]>(XLSX.read(Buffer.from(await xlsOld.arrayBuffer())).Sheets.RESUMEN, { header: 1 });
+    const resOld = readXlsx(new Uint8Array(await xlsOld.arrayBuffer())).sheets.RESUMEN.rows;
     check(resOld.some((r) => r[0] === 'Despiece' && String(r[1]).includes('catálogo actual')), 'sin copia, el Excel avisa que tomó el catálogo actual');
     await orderRoute(send('POST', `/api/quotations/${old.id}/order`, cookie), P(old.id));
     const oldItems = await db.quotationItem.findMany({ where: { quotationId: old.id } });

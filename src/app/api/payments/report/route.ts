@@ -2,9 +2,9 @@
    GET /api/payments/report?from=yyyy-MM-dd&to=yyyy-MM-dd&clientId=…&format=xlsx
    Sin format devuelve JSON. Ver docs/COBROS.md. */
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/server/auth';
+import { buildXlsx } from '@/lib/server/xlsx';
 import { PAYMENT_METHOD_LABELS, buildPaymentReport, type PaymentMethod } from '@/lib/payments';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -73,7 +73,6 @@ export async function GET(req: NextRequest) {
   const filters = { from, to, clientId };
 
   if (format === 'xlsx') {
-    const wb = XLSX.utils.book_new();
     const resumen: (string | number)[][] = [
       ['REPORTE DE COBROS'],
       ['Periodo', `${from ?? 'inicio'} a ${to ?? 'hoy'}`],
@@ -91,7 +90,6 @@ export async function GET(req: NextRequest) {
       ['Cliente', 'Cobrado', 'Revertido', 'Neto', 'Movimientos'],
       ...report.byClient.map((c) => [c.clientName, c.collected, c.reversed, c.net, c.count]),
     ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resumen), 'RESUMEN');
     const detalle: (string | number)[][] = [
       ['Fecha', 'Pedido', 'Folio', 'Cliente', 'Tipo', 'Medio', 'Referencia', 'Importe', 'Motivo / nota', 'Capturó'],
       ...movements.map((m) => [
@@ -107,9 +105,11 @@ export async function GET(req: NextRequest) {
         m.createdByName ?? '',
       ]),
     ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detalle), 'MOVIMIENTOS');
-    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-    return new NextResponse(new Uint8Array(buffer), {
+    const bytes = buildXlsx([
+      { name: 'RESUMEN', rows: resumen, widths: [28, 14, 14, 14, 14], headerStyle: 'default' },
+      { name: 'MOVIMIENTOS', rows: detalle, widths: [12, 16, 16, 28, 10, 14, 18, 14, 30, 18], freezeHeader: true, headerStyle: 'default' },
+    ]);
+    return new NextResponse(new Uint8Array(bytes), {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition': `attachment; filename="cobros-${from ?? 'inicio'}_${to ?? 'hoy'}.xlsx"`,

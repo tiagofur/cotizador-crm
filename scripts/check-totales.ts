@@ -1,8 +1,9 @@
 /* Verify piece parsing against TOTALES rows in the despiece sheets */
-import * as XLSX from 'xlsx';
+import fs from 'fs';
+import { readXlsx } from '../src/lib/server/xlsx';
 
-const wb = XLSX.readFile('/home/z/my-project/upload/Cotizador_Muebles_Auditado.xlsx');
-const rows: unknown[][] = XLSX.utils.sheet_to_json(wb.Sheets['📋 Explosión y Despiece Bla'], { header: 1, blankrows: false, defval: null });
+const wb = readXlsx(fs.readFileSync('/home/z/my-project/upload/Cotizador_Muebles_Auditado.xlsx'));
+const rows = (wb.sheets['📋 Explosión y Despiece Bla']?.rows ?? []).filter((r) => r.some((c) => c !== null && String(c).trim() !== ''));
 
 // Find TOTALES rows and show their columns
 let shown = 0;

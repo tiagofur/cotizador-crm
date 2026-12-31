@@ -1,5 +1,5 @@
 /* Extract & audit all 54 kitchen modules from Cotizador_Muebles_Dinamico.xlsx into prisma/seed-data.json */
-import * as XLSX from 'xlsx';
+import { readXlsx, getCellValue, getCellFormula, type ParsedSheet } from '../src/lib/server/xlsx';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -13,7 +13,7 @@ const DEFAULT_SRC = '/Users/tiagofur/Documents/stonitalia/cocinas-std/Cotizador_
 const SRC = process.argv[2] || DEFAULT_SRC;
 const OUT = path.resolve(__dirname, '../prisma/seed-data.json');
 
-const wb = XLSX.readFile(SRC, { cellDates: false, cellFormula: true, sheetStubs: true });
+const wb = readXlsx(fs.readFileSync(SRC));
 const S = {
   cubiertas: '🧱 Cubiertas',
   medidas: '📐 Medidas Muebles',
@@ -30,22 +30,16 @@ const num = (v: unknown): number =>
       : 0;
 const str = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
 
-function cellVal(ws: XLSX.WorkSheet, row1: number, col1: number): unknown {
-  const addr = XLSX.utils.encode_cell({ r: row1 - 1, c: col1 - 1 });
-  return ws[addr]?.v ?? null;
+function cellVal(ws: ParsedSheet, row1: number, col1: number): unknown {
+  return getCellValue(ws, row1, col1);
 }
 
-function cellFormula(ws: XLSX.WorkSheet, row1: number, col1: number): string | null {
-  const addr = XLSX.utils.encode_cell({ r: row1 - 1, c: col1 - 1 });
-  const f = ws[addr]?.f;
-  return typeof f === 'string' && f.trim() !== '' ? f.trim() : null;
+function cellFormula(ws: ParsedSheet, row1: number, col1: number): string | null {
+  return getCellFormula(ws, row1, col1);
 }
 
-function sheetRows(ws: XLSX.WorkSheet): { maxRow: number; maxCol: number } {
-  const ref = ws['!ref'];
-  if (!ref) return { maxRow: 0, maxCol: 0 };
-  const range = XLSX.utils.decode_range(ref);
-  return { maxRow: range.e.r + 1, maxCol: range.e.c + 1 };
+function sheetRows(ws: ParsedSheet): { maxRow: number; maxCol: number } {
+  return { maxRow: ws.maxRow, maxCol: ws.maxCol };
 }
 
 /** Traduce una fórmula de celda Excel en `Explosión y Despiece` a nuestra sintaxis paramétrica. */
@@ -116,7 +110,7 @@ function imageForCode(code: string): string | null {
 }
 
 /* ---------- 1. Materials & hardware from Configuración Costos ---------- */
-const cfgWs = wb.Sheets[S.config];
+const cfgWs = wb.sheets[S.config];
 const cfgDim = sheetRows(cfgWs);
 
 const sheetInfo: Record<string, { w: number; l: number; cost: number; m2WithWaste: number }> = {};
@@ -307,7 +301,7 @@ interface ModuleMeta {
   depthDeduction: number;
 }
 
-const medWs = wb.Sheets[S.medidas];
+const medWs = wb.sheets[S.medidas];
 const modulesMeta: ModuleMeta[] = [];
 for (let r = 5; r <= 58; r++) {
   const rawCode = str(cellVal(medWs, r, 1));
@@ -358,7 +352,7 @@ for (const m of modulesMeta) {
 }
 
 /* ---------- 4. Equivalencia Códigos (old DB code -> new corrected code) ---------- */
-const eqWs = wb.Sheets[S.equivalencia];
+const eqWs = wb.sheets[S.equivalencia];
 const eqDim = sheetRows(eqWs);
 const codeEquivalence: Record<string, string> = {};
 for (let r = 5; r <= eqDim.maxRow; r++) {
@@ -392,7 +386,7 @@ interface PieceSeed {
   order: number;
 }
 
-const despWs = wb.Sheets[S.despiece];
+const despWs = wb.sheets[S.despiece];
 const despDim = sheetRows(despWs);
 const parsed: Record<string, { pieces: PieceSeed[]; hardware: Map<string, number> }> = {};
 

@@ -1,7 +1,7 @@
 /* Genera el Excel de producción: resumen + lista de piezas + herrajes */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
-import * as XLSX from 'xlsx';
+import { buildXlsx } from '@/lib/server/xlsx';
 import { db } from '@/lib/db';
 import { getFinishProfile } from '@/lib/server/queries';
 import { productionDespiece } from '@/lib/server/quotation-snapshot';
@@ -26,8 +26,6 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const finishLabel = profile?.name ?? q.finish;
   // Despiece de lo que se vendió (copia guardada por partida; catálogo solo en documentos viejos)
   const { lines: despiece, fromCatalog } = await productionDespiece(q, q.items);
-
-  const wb = XLSX.utils.book_new();
 
   /* ---------- Hoja RESUMEN ---------- */
   const resumen: (string | number | null)[][] = [
@@ -56,9 +54,6 @@ export async function GET(_req: NextRequest, { params }: Params) {
   if (q.applyDistributor) {
     resumen.push(['', '', '', '', 'TOTAL DISTRIBUIDOR (con IVA)', '', round(q.distributorTotal)]);
   }
-  const wsResumen = XLSX.utils.aoa_to_sheet(resumen);
-  wsResumen['!cols'] = [{ wch: 6 }, { wch: 18 }, { wch: 42 }, { wch: 18 }, { wch: 22 }, { wch: 12 }, { wch: 12 }];
-  XLSX.utils.book_append_sheet(wb, wsResumen, 'RESUMEN');
 
   /* ---------- Hoja PIEZAS ---------- */
   const piezas: (string | number | null)[][] = [
@@ -88,9 +83,6 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
   piezas.push([]);
   piezas.push(['', '', '', '', '', '', '', '', '', '', '', '', '', 'TOTALES', Number(totalM2.toFixed(3)), Number(totalMl.toFixed(2))]);
-  const wsPiezas = XLSX.utils.aoa_to_sheet(piezas);
-  wsPiezas['!cols'] = Array.from({ length: 16 }, (_, i) => ({ wch: [10, 34, 9, 24, 18, 7, 9, 9, 16, 6, 9, 9, 9, 9, 10, 10][i] ?? 10 }));
-  XLSX.utils.book_append_sheet(wb, wsPiezas, 'PIEZAS');
 
   /* ---------- Hoja HERRAJES ---------- */
   const herrajes: (string | number | null)[][] = [
@@ -119,12 +111,13 @@ export async function GET(_req: NextRequest, { params }: Params) {
     herrajes.push([name, acc.unit, acc.qty, round(acc.cost), round(acc.sub)]);
   }
   herrajes.push(['', '', '', 'TOTAL HERRAJES', round([...hwSummary.values()].reduce((a, x) => a + x.sub, 0))]);
-  const wsHerrajes = XLSX.utils.aoa_to_sheet(herrajes);
-  wsHerrajes['!cols'] = [{ wch: 18 }, { wch: 9 }, { wch: 34 }, { wch: 13 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
-  XLSX.utils.book_append_sheet(wb, wsHerrajes, 'HERRAJES');
 
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-  return new NextResponse(new Uint8Array(buffer), {
+  const bytes = buildXlsx([
+    { name: 'RESUMEN', rows: resumen, widths: [6, 18, 42, 18, 22, 12, 12], headerStyle: 'default' },
+    { name: 'PIEZAS', rows: piezas, widths: [10, 34, 9, 24, 18, 7, 9, 9, 16, 6, 9, 9, 9, 9, 10, 10], freezeHeader: true, headerStyle: 'default' },
+    { name: 'HERRAJES', rows: herrajes, widths: [18, 9, 34, 13, 10, 12, 12], freezeHeader: true, headerStyle: 'default' },
+  ]);
+  return new NextResponse(new Uint8Array(bytes), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${q.folio}-produccion.xlsx"`,

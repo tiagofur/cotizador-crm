@@ -1,0 +1,36 @@
+/* Print & highlight styles for the integrated Help Center (/ayuda). */
+
+.help-section-card {
+  scroll-margin-top: 5.5rem;
+}
+
+.help-mark {
+  background-color: #fef3c7;
+  color: #78350f;
+  border-radius: 0.2rem;
+  padding: 0 0.12rem;
+}
+
+@media print {
+  .help-no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .help-shell {
+    display: block !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .help-section-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #d6d3d1 !important;
+    box-shadow: none !important;
+  }
+}

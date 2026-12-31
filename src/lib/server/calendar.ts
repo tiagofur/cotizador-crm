@@ -43,6 +43,7 @@ export async function getCalendarData(params: {
     warrantyCases,
     measurements,
     installations,
+    purchases,
   ] = await Promise.all([
     db.settings.findUnique({
       where: { id: 'default' },
@@ -267,6 +268,24 @@ export async function getCalendarData(params: {
         },
       },
     }),
+    user.role === 'ADMIN'
+      ? db.purchase.findMany({
+          where: { status: { not: 'CANCELADA' } },
+          select: {
+            id: true,
+            folio: true,
+            status: true,
+            orderedDate: true,
+            expectedDate: true,
+            receivedDate: true,
+            estimatedTotal: true,
+            actualTotal: true,
+            quotationId: true,
+            supplier: { select: { name: true } },
+            quotation: { select: { folio: true, orderCode: true } },
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const allEvents: CalendarEventDTO[] = [];
@@ -562,6 +581,40 @@ export async function getCalendarData(params: {
       quotationCode: code,
       caseId: null,
     });
+  }
+
+  // 12. COMPRA: supplier purchase orders (ADMIN only)
+  if (user.role === 'ADMIN') {
+    for (const p of purchases) {
+      const done = p.status === 'RECIBIDA';
+      const date = done ? (p.receivedDate ?? p.orderedDate) : (p.expectedDate ?? p.orderedDate);
+      const isOverdue = !done && Boolean(p.expectedDate) && (p.expectedDate ?? '') < today;
+      const docCode = p.quotation?.orderCode ?? p.quotation?.folio ?? null;
+      allEvents.push({
+        id: `cmp-${p.id}`,
+        kind: 'COMPRA',
+        date,
+        time: null,
+        title: `${p.folio} · ${p.supplier.name}`,
+        subtitle: [
+          done ? 'Recibida' : 'Ordenada',
+          docCode ? `Pedido ${docCode}` : null,
+          money(done ? (p.actualTotal ?? p.estimatedTotal) : p.estimatedTotal),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        meta: done ? 'Recibida' : 'Ordenada',
+        overdue: isOverdue,
+        completed: done,
+        assigneeId: null,
+        assigneeName: null,
+        taskId: null,
+        clientId: null,
+        quotationId: p.quotationId,
+        quotationCode: docCode,
+        caseId: null,
+      });
+    }
   }
 
   allEvents.sort(

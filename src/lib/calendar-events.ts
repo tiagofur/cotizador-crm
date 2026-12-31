@@ -12,6 +12,7 @@ export const CALENDAR_EVENT_KINDS = [
   'ENTREGA_REALIZADA',
   'INSTALACION',
   'LEVANTAMIENTO',
+  'COMPRA',
   'POSVENTA',
 ] as const;
 
@@ -28,6 +29,7 @@ export const CALENDAR_EVENT_LABELS: Record<CalendarEventKind, string> = {
   ENTREGA_REALIZADA: 'Entrega realizada',
   INSTALACION: 'Instalación',
   LEVANTAMIENTO: 'Levantamiento',
+  COMPRA: 'Compra a proveedor',
   POSVENTA: 'Posventa',
 };
 
@@ -110,6 +112,13 @@ export const CALENDAR_EVENT_META: Record<CalendarEventKind, CalendarEventMeta> =
     pillCls: 'bg-cyan-100 text-cyan-900 border-cyan-200',
     dotCls: 'bg-cyan-600',
   },
+  COMPRA: {
+    label: 'Compra a proveedor',
+    chipLabel: 'Compras',
+    badgeCls: 'bg-emerald-50 text-emerald-900 border-emerald-300',
+    pillCls: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    dotCls: 'bg-teal-600',
+  },
   POSVENTA: {
     label: 'Posventa',
     chipLabel: 'Posventa',
@@ -138,6 +147,7 @@ export const CALENDAR_PRESETS: Record<
       'PAGO',
       'ENTREGA_REALIZADA',
       'INSTALACION',
+      'COMPRA',
       'POSVENTA',
     ],
   },

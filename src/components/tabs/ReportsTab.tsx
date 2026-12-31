@@ -485,6 +485,66 @@ export default function ReportsTab({ onNavigate }: TabProps) {
                 )}
               </div>
 
+              {report.showCosts && report.costVariance && (
+                <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3 space-y-2 text-xs">
+                  <p className="font-semibold text-teal-900">
+                    Desviación de compras y consumo en taller (solo ADMIN)
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-md border border-teal-100 bg-white p-2.5 space-y-1">
+                      <p className="text-[11px] font-medium text-stone-500">
+                        Compras recibidas ({report.costVariance.purchasesCount})
+                      </p>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span>
+                          Est. <strong>{money(report.costVariance.purchasesEstimatedTotal)}</strong> · Real{' '}
+                          <strong>{money(report.costVariance.purchasesActualTotal)}</strong>
+                        </span>
+                        <span
+                          className={cn(
+                            'font-semibold tabular-nums',
+                            report.costVariance.purchasesVariance > 0
+                              ? 'text-rose-600'
+                              : report.costVariance.purchasesVariance < 0
+                                ? 'text-emerald-700'
+                                : 'text-stone-600'
+                          )}
+                        >
+                          {report.costVariance.purchasesVariance > 0 ? '+' : ''}
+                          {money(report.costVariance.purchasesVariance)} (
+                          {report.costVariance.purchasesVariancePercent}%)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-teal-100 bg-white p-2.5 space-y-1">
+                      <p className="text-[11px] font-medium text-stone-500">
+                        Consumo real en taller ({report.costVariance.consumptionOrdersCount} pedido(s))
+                      </p>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span>
+                          Teór. <strong>{money(report.costVariance.consumptionTheoreticalCost)}</strong> · Real{' '}
+                          <strong>{money(report.costVariance.consumptionActualCost)}</strong>
+                        </span>
+                        <span
+                          className={cn(
+                            'font-semibold tabular-nums',
+                            report.costVariance.consumptionVariance > 0
+                              ? 'text-rose-600'
+                              : report.costVariance.consumptionVariance < 0
+                                ? 'text-emerald-700'
+                                : 'text-stone-600'
+                          )}
+                        >
+                          {report.costVariance.consumptionVariance > 0 ? '+' : ''}
+                          {money(report.costVariance.consumptionVariance)} (
+                          {report.costVariance.consumptionVariancePercent}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {report.operations.delayedOrders.length > 0 && (
                 <div className="space-y-2">
                   <h4 className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">

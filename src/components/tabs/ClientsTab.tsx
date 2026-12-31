@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
+import { updateUrlState } from '@/lib/url-state';
 import { useAppStore } from '@/lib/store';
 import { stalledThreshold } from '@/lib/store';
 import { useSession } from '@/lib/use-session';
@@ -228,6 +229,12 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
   function openDetail(c: ClientDTO) {
     setDetailClient(c);
     setDetail({ mode: 'detail' });
+    updateUrlState({ tab: 'clientes', cli: c.id, cot: null }, { replace: true });
+  }
+
+  function closeDetail() {
+    setDetail(null);
+    updateUrlState({ cli: null }, { replace: true });
   }
 
   /* Todo cambio hecho desde la ficha (etapa, interacción, datos, tipo) refresca la lista, el
@@ -695,10 +702,7 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
           <CrmPipelineKanban
             clients={clients}
             quotations={quotations}
-            onOpenDetail={(c) => {
-              setDetailClient(c);
-              setDetail({ mode: 'detail' });
-            }}
+            onOpenDetail={openDetail}
             onLogInteraction={(c) => setLogFor(c)}
             onWhatsApp={(c) => setWaFor(c)}
             onNewQuotation={(c) => {
@@ -717,10 +721,7 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
           <TasksKanban
             clients={clients}
             quotations={quotations}
-            onOpenDetail={(c) => {
-              setDetailClient(c);
-              setDetail({ mode: 'detail' });
-            }}
+            onOpenDetail={openDetail}
             onLogInteraction={(c) => setLogFor(c)}
             onWhatsApp={(c) => setWaFor(c)}
             onNewQuotation={(c) => {
@@ -777,7 +778,7 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
         <ClientDetail
           open={detail.mode === 'detail'}
           onOpenChange={(o) => {
-            if (!o) setDetail(null);
+            if (!o) closeDetail();
           }}
           client={detailClient}
           onClientUpdated={upsertClient}
@@ -787,18 +788,17 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
           onEdit={() => setDetail({ mode: 'edit' })}
           onNewQuotation={() => {
             if (detailClient) setQuotationClientId(detailClient.id);
-            setDetail(null);
+            closeDetail();
             onNavigate?.('cotizador');
           }}
           onNewMaquila={() => {
             if (detailClient) setMaquilaClientId(detailClient.id);
-            setDetail(null);
+            closeDetail();
             onNavigate?.('maquila');
           }}
           onOpenQuotation={(quotationId) => {
-            setDetail(null);
-            setOpenQuotationId(quotationId);
-            onNavigate?.('cotizaciones');
+            closeDetail();
+            onNavigate?.('cotizaciones', { cot: quotationId });
           }}
           onWhatsApp={waPhone(detailClient.phone) ? () => setWaFor(detailClient) : undefined}
           historyVersion={historyVersion}

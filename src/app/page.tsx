@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAppStore, stalledThreshold } from '@/lib/store';
 import { useSession, homeForRole, hardRedirectToLogin } from '@/lib/use-session';
+import { readUrlState, updateUrlState, URL_STATE_EVENT } from '@/lib/url-state';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLE_LABELS } from '@/lib/types';
 import DashboardTab from '@/components/tabs/DashboardTab';
@@ -64,8 +65,14 @@ export type TabId =
   | 'distribuidores'
   | 'config';
 
+export interface NavigateOptions {
+  subTab?: string;
+  cot?: string | null;
+  cli?: string | null;
+}
+
 export interface TabProps {
-  onNavigate?: (tab: TabId, subTab?: string) => void;
+  onNavigate?: (tab: TabId, subTabOrOpts?: string | NavigateOptions) => void;
   /** Sub-pestaña con la que arranca la pestaña (p. ej. «Seguimientos» del CRM desde Inicio) */
   initialSubTab?: string;
 }
@@ -104,10 +111,8 @@ const TABS: {
 
 const GROUPS_ORDER: NavGroup[] = ['operacion', 'cotizadores', 'comercial', 'admin'];
 
-function tabFromHash(): TabId | null {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash.replace('#', '');
-  return TABS.some((t) => t.id === hash) ? (hash as TabId) : null;
+function isValidTab(value: string | null | undefined): value is TabId {
+  return !!value && TABS.some((t) => t.id === value);
 }
 
 const FIT_TABS = new Set<TabId>(['cotizador', 'maquila']);
@@ -115,7 +120,7 @@ const FIT_TABS = new Set<TabId>(['cotizador', 'maquila']);
 export default function Home() {
   const router = useRouter();
   const { user, loading: sessionLoading, error: sessionError } = useSession();
-  const [pickedTab, setPickedTab] = useState<TabId>(() => tabFromHash() ?? 'inicio');
+  const [pickedTab, setPickedTab] = useState<TabId>('inicio');
   const [activeSubTab, setActiveSubTab] = useState<string | undefined>(undefined);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -134,6 +139,8 @@ export default function Home() {
   const clientsError = useAppStore((s) => s.clientsError);
   const navAlerts = useAppStore((s) => s.navAlerts);
   const setNavAlerts = useAppStore((s) => s.setNavAlerts);
+  const setOpenQuotationId = useAppStore((s) => s.setOpenQuotationId);
+  const setOpenClientId = useAppStore((s) => s.setOpenClientId);
 
   const isInternal = !!user && INTERNAL_ROLES.includes(user.role);
   const visibleTabs = TABS.filter((t) => !user || t.roles.includes(user.role));
@@ -141,16 +148,52 @@ export default function Home() {
     !user || TABS.find((t) => t.id === pickedTab)?.roles.includes(user.role) ? pickedTab : 'inicio';
   const activeTabDef = TABS.find((t) => t.id === activeTab);
 
+  // Sync state from URL (?tab=&sub=&cot=&cli=, with fallback to legacy #hash) on mount & history navigation.
   useEffect(() => {
-    if (activeTab !== 'inicio' || window.location.hash) {
-      window.history.replaceState(null, '', `#${activeTab}`);
-    }
-  }, [activeTab]);
+    const syncFromUrl = () => {
+      const state = readUrlState();
+      const nextTab: TabId = isValidTab(state.tab) ? state.tab : 'inicio';
+      setPickedTab(nextTab);
+      setActiveSubTab(state.sub ?? undefined);
+      setOpenQuotationId(state.cot ?? null);
+      setOpenClientId(state.cli ?? null);
+      // Migrate legacy #hash URL to query params cleanly without pushing history.
+      if (window.location.hash) {
+        updateUrlState(
+          { tab: nextTab, sub: state.sub, cot: state.cot, cli: state.cli },
+          { replace: true }
+        );
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener(URL_STATE_EVENT, syncFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener(URL_STATE_EVENT, syncFromUrl);
+    };
+  }, [setOpenQuotationId, setOpenClientId]);
 
-  const navigate = (tab: TabId, subTab?: string) => {
-    setActiveSubTab(subTab);
+  // If a TIENDA user lands on an ADMIN-only tab URL (e.g. ?tab=config), normalize URL back to inicio.
+  useEffect(() => {
+    if (!user) return;
+    if (pickedTab !== activeTab) {
+      updateUrlState({ tab: activeTab, sub: null, cot: null, cli: null }, { replace: true });
+    }
+  }, [user, pickedTab, activeTab]);
+
+  const navigate = (tab: TabId, subTabOrOpts?: string | NavigateOptions) => {
+    const opts: NavigateOptions =
+      typeof subTabOrOpts === 'string' ? { subTab: subTabOrOpts } : (subTabOrOpts ?? {});
+    setActiveSubTab(opts.subTab);
     setPickedTab(tab);
     setMobileNavOpen(false);
+    updateUrlState({
+      tab,
+      sub: opts.subTab ?? null,
+      cot: opts.cot ?? null,
+      cli: opts.cli ?? null,
+    });
   };
 
   useEffect(() => {

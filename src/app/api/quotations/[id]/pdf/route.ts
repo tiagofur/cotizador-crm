@@ -23,7 +23,7 @@ const maquilaInclude = {
 
 function buildPdf(doc: PDFKit.PDFDocument, data: {
   company: { companyName: string; companyPhone: string | null; companyEmail: string | null; companyAddress: string | null };
-  folio: string; date: Date; clientName: string; clientPhone: string | null; clientEmail: string | null;
+  folio: string; date: Date; validUntil?: Date | null; clientName: string; clientPhone: string | null; clientEmail: string | null;
   title: string | null; orderCode: string | null;
   finish: string; finishLabel: string; notes: string | null; showPrices: boolean;
   items: { qty: number; code: string; name: string; width: number; height: number; depth: number; unitPrice: number }[];
@@ -78,6 +78,10 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
   }
   doc.font('Helvetica').fontSize(8.5).fillColor('#dce8de')
     .text(fmtDate(data.date), right - 160, 52, { width: 160, align: 'right', lineBreak: false });
+  if (!data.orderCode && data.validUntil) {
+    doc.font('Helvetica').fontSize(8).fillColor('#e6d8b8')
+      .text(`Vigencia: ${fmtDate(data.validUntil)}`, right - 160, 65, { width: 160, align: 'right', lineBreak: false });
+  }
 
   let y = bandH + 18;
 
@@ -266,7 +270,7 @@ function buildPdf(doc: PDFKit.PDFDocument, data: {
 /* ---------- PDF de maquila (cotización con precios u hoja de corte sin precios) ---------- */
 function buildMaquilaPdf(doc: PDFKit.PDFDocument, data: {
   company: { companyName: string; companyPhone: string | null; companyEmail: string | null; companyAddress: string | null };
-  folio: string; date: Date; clientName: string; clientPhone: string | null; clientEmail: string | null;
+  folio: string; date: Date; validUntil?: Date | null; clientName: string; clientPhone: string | null; clientEmail: string | null;
   title: string | null; orderCode: string | null; notes: string | null; showPrices: boolean;
   lines: { material: string; sheetsQty: number; unitSheetCost: number; edgeBandMl: number; unitBandCostMl: number; notes: string | null }[];
   pieces: { name: string; qty: number; length: number; width: number; material: string; grain: boolean; cantos: string }[];
@@ -317,6 +321,10 @@ function buildMaquilaPdf(doc: PDFKit.PDFDocument, data: {
   }
   doc.font('Helvetica').fontSize(8.5).fillColor('#dce8de')
     .text(fmtDate(data.date), right - 160, data.orderCode ? 62 : 52, { width: 160, align: 'right', lineBreak: false });
+  if (!data.orderCode && data.validUntil) {
+    doc.font('Helvetica').fontSize(8).fillColor('#e6d8b8')
+      .text(`Vigencia: ${fmtDate(data.validUntil)}`, right - 160, 65, { width: 160, align: 'right', lineBreak: false });
+  }
 
   let y = bandH + 18;
 
@@ -567,6 +575,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       company: settings,
       folio: qMaquila.folio,
       date: qMaquila.createdAt,
+      validUntil: qMaquila.validUntil,
       clientName: qMaquila.clientName,
       clientPhone: qMaquila.clientPhone,
       clientEmail: qMaquila.clientEmail,
@@ -645,6 +654,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     company: settings,
     folio: q.folio,
     date: q.createdAt,
+    validUntil: q.validUntil,
     clientName: isDistributor ? (q.client?.name ?? q.clientName) : q.clientName,
     clientPhone: isDistributor ? (q.client?.phone ?? q.clientPhone) : q.clientPhone,
     clientEmail: isDistributor ? (q.client?.email ?? q.clientEmail) : q.clientEmail,

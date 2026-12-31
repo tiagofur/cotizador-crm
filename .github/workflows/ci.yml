@@ -113,5 +113,13 @@ jobs:
           DATABASE_URL=file:/tmp/ci-notes.db bun scripts/e2e-notes.ts
           rm -f /tmp/ci-notes.db /tmp/ci-notes.db-shm /tmp/ci-notes.db-wal
 
+      - name: E2E de vigencia de cotizaciones
+        run: |
+          rm -f /tmp/ci-quote-expiry.db /tmp/ci-quote-expiry.db-shm /tmp/ci-quote-expiry.db-wal
+          DATABASE_URL=file:/tmp/ci-quote-expiry.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-quote-expiry.db bun scripts/e2e-quote-expiry.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-quote-expiry.db bun scripts/e2e-quote-expiry.ts
+          rm -f /tmp/ci-quote-expiry.db /tmp/ci-quote-expiry.db-shm /tmp/ci-quote-expiry.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

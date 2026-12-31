@@ -283,6 +283,7 @@ export interface SettingsDTO {
   /** Plazos de entrega estimada (días naturales) al crear documentos */
   deliveryDaysCocina: number;
   deliveryDaysMaquila: number;
+  quoteValidDays: number;
 }
 
 export interface FurnitureLineDTO {
@@ -474,6 +475,7 @@ export interface QuotationDTO {
   customerTotal?: number | null;
   /** Hitos: envío al cliente final, venta registrada, rechazo de fábrica, instalación */
   sentAt?: string | null;
+  validUntil?: string | null;
   submittedAt?: string | null;
   rejectedAt?: string | null;
   rejectReason?: string | null;

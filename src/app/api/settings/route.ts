@@ -83,6 +83,10 @@ export async function PUT(req: NextRequest) {
           body.deliveryDaysMaquila !== undefined
             ? Math.max(0, Math.min(365, Math.round(Number(body.deliveryDaysMaquila) || 0)))
             : undefined,
+        quoteValidDays:
+          body.quoteValidDays !== undefined
+            ? Math.max(1, Math.min(365, Math.round(Number(body.quoteValidDays) || 15)))
+            : undefined,
         sawKerfMm: body.sawKerfMm !== undefined ? Math.max(0, Math.min(20, Number(body.sawKerfMm) || 0)) : undefined,
         trimMarginMm: body.trimMarginMm !== undefined ? Math.max(0, Math.min(100, Number(body.trimMarginMm) || 0)) : undefined,
         edgeBandThicknessMm:

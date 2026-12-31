@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { useAppStore, profileOf } from '@/lib/store';
 import { dropProblem, isDeliveryOverdue, isEditable } from '@/lib/quotation-status';
+import { getQuoteExpiry, isQuoteExpired } from '@/lib/quote-expiry';
 import { billableTotal } from '@/lib/payments';
 import { waPhone } from '@/lib/crm';
 import { Badge } from '@/components/ui/badge';
@@ -240,6 +241,10 @@ export default function QuotesKanban({
     setDragOverStatus(null);
     if (!qt || qt.status === targetStatus) return;
     // Misma regla que el servidor: se avisa aquí por qué no procede en vez de fallar arriba
+    if ((targetStatus === 'ACEPTADA' || (targetStatus === 'PRODUCCION' && !qt.orderCode)) && isQuoteExpired(qt)) {
+      toast.error(`${qt.folio}: cotización vencida. Renuévala antes de ${targetStatus === 'ACEPTADA' ? 'aceptarla' : 'convertirla en pedido'}.`);
+      return;
+    }
     const problem = dropProblem(qt, targetStatus);
     if (problem) {
       toast.error(`${qt.folio}: ${problem}`);
@@ -284,7 +289,11 @@ export default function QuotesKanban({
           const Icon = col.icon;
           const totalVal = colQuotes.reduce((acc, q) => acc + billableTotal(q), 0);
           /* Mientras se arrastra, solo se resalta la columna si acepta esa tarjeta */
-          const accepts = !!dragged && dragged.status !== col.status && !dropProblem(dragged, col.status);
+          const blockedByExpiry =
+            !!dragged &&
+            (col.status === 'ACEPTADA' || (col.status === 'PRODUCCION' && !dragged.orderCode)) &&
+            isQuoteExpired(dragged);
+          const accepts = !!dragged && dragged.status !== col.status && !blockedByExpiry && !dropProblem(dragged, col.status);
           const isOver = accepts && dragOverStatus === col.status;
 
           return (
@@ -426,6 +435,27 @@ export default function QuotesKanban({
                               </>
                             )}
                           </div>
+                          {(() => {
+                            const expiry = getQuoteExpiry(qt);
+                            if (expiry.state === 'EXPIRED') {
+                              return (
+                                <span className="inline-flex items-center rounded bg-rose-100 border border-rose-200 px-1.5 py-px text-[10px] font-semibold text-rose-700">
+                                  {expiry.label}
+                                </span>
+                              );
+                            }
+                            if (expiry.state === 'EXPIRING_SOON') {
+                              return (
+                                <span className="inline-flex items-center rounded bg-amber-100 border border-amber-200 px-1.5 py-px text-[10px] font-semibold text-amber-800">
+                                  {expiry.label}
+                                </span>
+                              );
+                            }
+                            if (expiry.state === 'ACTIVE') {
+                              return <span className="block text-[10px] text-stone-400">{expiry.label}</span>;
+                            }
+                            return null;
+                          })()}
                           {entrega && (
                             <div
                               className={cn(

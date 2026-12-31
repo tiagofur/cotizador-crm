@@ -62,6 +62,7 @@ interface FormState {
   minRemnantLengthMm: string;
   deliveryDaysCocina: string;
   deliveryDaysMaquila: string;
+  quoteValidDays: string;
 }
 
 function toForm(s: SettingsDTO): FormState {
@@ -90,6 +91,7 @@ function toForm(s: SettingsDTO): FormState {
     minRemnantLengthMm: String(s.minRemnantLengthMm ?? 600),
     deliveryDaysCocina: String(s.deliveryDaysCocina ?? 30),
     deliveryDaysMaquila: String(s.deliveryDaysMaquila ?? 7),
+    quoteValidDays: String(s.quoteValidDays ?? 15),
   };
 }
 
@@ -175,6 +177,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     const minRemnantLengthMm = parseNum(form.minRemnantLengthMm, 600);
     const deliveryDaysCocina = parseNum(form.deliveryDaysCocina, 30);
     const deliveryDaysMaquila = parseNum(form.deliveryDaysMaquila, 7);
+    const quoteValidDays = parseNum(form.quoteValidDays, 15);
 
     if (!(saleFactor > 0)) {
       toast.error('El factor de venta debe ser mayor a 0.');
@@ -220,6 +223,10 @@ export default function SettingsTab({ onNavigate }: TabProps) {
         return;
       }
     }
+    if (quoteValidDays < 1 || quoteValidDays > 365) {
+      toast.error('La vigencia de cotizaciones debe estar entre 1 y 365 días.');
+      return;
+    }
     if (form.companyEmail.trim() && !/^\S+@\S+\.\S+$/.test(form.companyEmail.trim())) {
       toast.error('El correo de la empresa no es válido.');
       return;
@@ -255,6 +262,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
           minRemnantLengthMm: Math.round(minRemnantLengthMm),
           deliveryDaysCocina: Math.round(deliveryDaysCocina),
           deliveryDaysMaquila: Math.round(deliveryDaysMaquila),
+          quoteValidDays: Math.round(quoteValidDays),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -709,6 +717,23 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                   className="bg-white"
                 />
                 <p className="text-xs text-stone-500">Predeterminado 30 días naturales</p>
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="quoteValidDays">Vigencia de cotizaciones (días)</Label>
+                <Input
+                  id="quoteValidDays"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="365"
+                  step="1"
+                  value={form.quoteValidDays}
+                  onChange={(e) => set('quoteValidDays', e.target.value)}
+                  className="bg-white"
+                />
+                <p className="text-xs text-stone-500">
+                  Días de vigencia que se congelan al marcar una cotización como Enviada (predeterminado 15 días)
+                </p>
               </div>
             </CardContent>
           </Card>

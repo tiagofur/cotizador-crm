@@ -106,5 +106,12 @@ jobs:
           DATABASE_URL=file:/tmp/ci-audit.db bun scripts/e2e-audit.ts
           rm -f /tmp/ci-audit.db /tmp/ci-audit.db-shm /tmp/ci-audit.db-wal
 
+      - name: E2E de notas internas y aislamiento PDF/portal
+        run: |
+          rm -f /tmp/ci-notes.db /tmp/ci-notes.db-shm /tmp/ci-notes.db-wal
+          DATABASE_URL=file:/tmp/ci-notes.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-notes.db bun scripts/e2e-notes.ts
+          rm -f /tmp/ci-notes.db /tmp/ci-notes.db-shm /tmp/ci-notes.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

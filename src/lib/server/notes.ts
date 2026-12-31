@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { canManageNote, type NoteDTO } from '@/lib/notes';
+import { canAccessTask } from '@/lib/tasks';
 
 interface NoteActor {
   id: string;
@@ -31,10 +32,22 @@ function toNoteDTO(row: {
   };
 }
 
-export async function listNotes(filter: {
-  quotationId?: string | null;
-  taskId?: string | null;
-}): Promise<NoteDTO[]> {
+export async function listNotes(
+  filter: { quotationId?: string | null; taskId?: string | null },
+  user?: NoteActor | null
+): Promise<NoteDTO[]> {
+  if (filter.taskId) {
+    const task = await db.task.findUnique({
+      where: { id: filter.taskId },
+      select: { assigneeId: true, createdById: true },
+    });
+    if (!task) {
+      throw Object.assign(new Error('Tarea no encontrada'), { status: 404 });
+    }
+    if (user && !canAccessTask(task, user)) {
+      throw Object.assign(new Error('No tienes permiso para ver las notas de esta tarea'), { status: 403 });
+    }
+  }
   const rows = await db.note.findMany({
     where: {
       ...(filter.quotationId ? { quotationId: filter.quotationId } : {}),
@@ -58,6 +71,18 @@ export async function createNote(input: {
     });
     if (!exists) {
       return { error: 'Cotización o pedido no encontrado', status: 404 };
+    }
+  }
+  if (input.taskId) {
+    const task = await db.task.findUnique({
+      where: { id: input.taskId },
+      select: { assigneeId: true, createdById: true },
+    });
+    if (!task) {
+      return { error: 'Tarea no encontrada', status: 404 };
+    }
+    if (!canAccessTask(task, input.user)) {
+      return { error: 'No tienes permiso para agregar notas a esta tarea', status: 403 };
     }
   }
 

@@ -184,6 +184,9 @@ model Client {
   discountPercent Float?
   lastContactAt   DateTime?
   nextFollowUpAt  DateTime?
+  ownerId         String?
+  owner           User?         @relation("ClientOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tasks           Task[]
   quotations      Quotation[]
   interactions    Interaction[]
   /// Cuenta del portal del cliente (1:1; solo para clientes con acceso al portal)
@@ -210,6 +213,9 @@ model User {
   /// Solo CLIENTE y DISTRIBUIDOR: vínculo 1:1 con la ficha CRM; sus documentos se filtran por clientId
   clientId           String?  @unique
   client             Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  ownedClients       Client[] @relation("ClientOwner")
+  assignedTasks      Task[]   @relation("TaskAssignee")
+  createdTasks       Task[]   @relation("TaskCreator")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }
@@ -257,8 +263,12 @@ model Interaction {
   type       String   @default("NOTA") // LLAMADA | WHATSAPP | EMAIL | VISITA | COTIZACION | NOTA
   subject    String?
   content    String
-  occurredAt DateTime @default(now())
-  createdAt  DateTime @default(now())
+  occurredAt      DateTime       @default(now())
+  userId          String?
+  userName        String?
+  countsAsContact Boolean        @default(true)
+  taskCrmEntries  TaskCrmEntry[]
+  createdAt       DateTime       @default(now())
 }
 
 model Quotation {
@@ -367,6 +377,7 @@ model Quotation {
   deliveries              Delivery[]
   cases                   WarrantyCase[]
   internalNotes           Note[]
+  tasks                   Task[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -755,6 +766,7 @@ model Note {
   quotation   Quotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   /// Reservado para enlazar tareas en la issue de Tareas (#59)
   taskId      String?
+  task        Task?      @relation(fields: [taskId], references: [id], onDelete: Cascade)
   text        String
   authorId    String?
   authorName  String
@@ -764,4 +776,71 @@ model Note {
 
   @@index([quotationId, createdAt])
   @@index([taskId, createdAt])
+}
+
+model Task {
+  id            String         @id @default(cuid())
+  title         String
+  description   String?
+  /// GENERAL | SEGUIMIENTO | LLAMADA | VISITA | PRODUCCION | ENTREGA | COBRANZA
+  type          String         @default("GENERAL")
+  /// BAJA | MEDIA | ALTA | URGENTE
+  priority      String         @default("MEDIA")
+  /// PENDIENTE | EN_PROGRESO | HECHA | CANCELADA
+  status        String         @default("PENDIENTE")
+  /// Fecha compromiso YYYY-MM-DD (hora de México, opcional)
+  dueDate       String?
+  /// Hora opcional HH:MM (24h)
+  dueTime       String?
+  assigneeId    String?
+  assignee      User?          @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assigneeName  String?
+  createdById   String?
+  createdBy     User?          @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName String?
+  clientId      String?
+  client        Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  quotationId   String?
+  quotation     Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  /// Clave estable opcional reservada para motor de tareas automáticas (#60)
+  autoKey       String?        @unique
+  completedAt   DateTime?
+  items         TaskItem[]
+  notes         Note[]
+  crmEntries    TaskCrmEntry[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([assigneeId, status, dueDate])
+  @@index([clientId, status])
+  @@index([quotationId, status])
+  @@index([status, dueDate])
+}
+
+model TaskItem {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  text      String
+  done      Boolean  @default(false)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([taskId, order])
+}
+
+model TaskCrmEntry {
+  id            String       @id @default(cuid())
+  taskId        String
+  task          Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// RESULTADO | SEGUIMIENTO (idempotencia por tarea y tipo)
+  kind          String       @default("RESULTADO")
+  interactionId String?
+  interaction   Interaction? @relation(fields: [interactionId], references: [id], onDelete: SetNull)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+
+  @@unique([taskId, kind])
+  @@index([taskId])
 }

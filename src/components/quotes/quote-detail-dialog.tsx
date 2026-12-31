@@ -120,6 +120,7 @@ export default function QuoteDetailDialog({
   const catalog = useAppStore((s) => s.catalog);
   const quotations = useAppStore((s) => s.quotations);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
+  const openCreateTask = useAppStore((s) => s.openCreateTask);
   const { user } = useSession();
   const isAdmin = user?.role === 'ADMIN';
 
@@ -1069,6 +1070,19 @@ export default function QuoteDetailDialog({
                 Cerrar
               </Button>
               <div className="flex flex-wrap gap-2 justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    openCreateTask({
+                      quotationId: detail.id,
+                      clientId: detail.clientId,
+                    })
+                  }
+                  className="border-amber-200 text-amber-800 hover:bg-amber-50"
+                >
+                  + Tarea
+                </Button>
                 {detail.clientId && (
                   <Button
                     variant="outline"

@@ -20,8 +20,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Indica quotationId o taskId' }, { status: 400 });
   }
 
-  const notes = await listNotes({ quotationId, taskId });
-  return NextResponse.json({ notes });
+  const user = await getAuthUser(req);
+  try {
+    const notes = await listNotes({ quotationId, taskId }, user);
+    return NextResponse.json({ notes });
+  } catch (e) {
+    const status = typeof e === 'object' && e !== null && 'status' in e ? Number((e as { status: unknown }).status) : 500;
+    const message = e instanceof Error ? e.message : 'No se pudieron cargar las notas';
+    return NextResponse.json({ error: message }, { status: status >= 400 && status < 600 ? status : 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {

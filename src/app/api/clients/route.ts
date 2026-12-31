@@ -61,6 +61,16 @@ export async function POST(req: NextRequest) {
         address: body.address ? String(body.address).trim() || null : null,
         city: body.city ? String(body.city).trim() || null : null,
         notes: body.notes ? String(body.notes).trim() || null : null,
+        ownerId: await (async () => {
+          const raw = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
+          if (!raw) return null;
+          const owner = await db.user.findFirst({
+            where: { id: raw, active: true, role: { in: ['ADMIN', 'TIENDA'] } },
+            select: { id: true },
+          });
+          if (!owner) throw new Error('INVALID_OWNER');
+          return owner.id;
+        })(),
         discountPercent:
           body.discountPercent === null || body.discountPercent === '' || body.discountPercent === undefined
             ? null
@@ -71,6 +81,9 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json(serializeClient(client), { status: 201 });
   } catch (e) {
+    if (e instanceof Error && e.message === 'INVALID_OWNER') {
+      return NextResponse.json({ error: 'Responsable inválido' }, { status: 400 });
+    }
     console.error(e);
     return NextResponse.json({ error: 'Error al crear el cliente' }, { status: 400 });
   }

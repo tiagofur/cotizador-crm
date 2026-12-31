@@ -20,6 +20,8 @@ import AftersalesTab from '@/components/tabs/AftersalesTab';
 import ClientsTab from '@/components/tabs/ClientsTab';
 import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
+import TasksTab from '@/components/tabs/TasksTab';
+import { TaskHost } from '@/components/tasks/task-host';
 import ChangePasswordDialog from '@/components/account/change-password-dialog';
 import GlobalSearch from '@/components/layout/global-search';
 import { Button } from '@/components/ui/button';
@@ -31,6 +33,7 @@ import {
   Boxes,
   Calculator,
   CalendarDays,
+  CheckSquare,
   FileText,
   Hammer,
   LayoutDashboard,
@@ -54,6 +57,7 @@ import { useRef } from 'react';
 export type TabId =
   | 'inicio'
   | 'agenda'
+  | 'tareas'
   | 'muebles'
   | 'catalogo'
   | 'cotizador'
@@ -97,6 +101,7 @@ const TABS: {
 }[] = [
   { id: 'inicio', label: 'Inicio', group: 'operacion', icon: LayoutDashboard, roles: ['ADMIN', 'TIENDA'] },
   { id: 'agenda', label: 'Calendario', group: 'operacion', icon: CalendarDays, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'tareas', label: 'Tareas', group: 'operacion', icon: CheckSquare, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cotizaciones', label: 'Cotizaciones', group: 'operacion', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cobros', label: 'Cobros', group: 'operacion', icon: Banknote, roles: ['ADMIN', 'TIENDA'] },
   { id: 'posventa', label: 'Posventa', group: 'operacion', icon: LifeBuoy, roles: ['ADMIN', 'TIENDA'] },
@@ -351,6 +356,13 @@ export default function Home() {
         cls: 'bg-amber-500 text-white',
       };
     }
+    if (tabId === 'tareas' && (navAlerts.urgentTasksCount ?? 0) > 0) {
+      return {
+        value: navAlerts.urgentTasksCount!,
+        title: `${navAlerts.urgentTasksCount} tarea(s) vencidas o de hoy`,
+        cls: 'bg-rose-500 text-white',
+      };
+    }
     return null;
   };
 
@@ -416,6 +428,8 @@ export default function Home() {
         return <DashboardTab {...props} />;
       case 'agenda':
         return <AgendaTab {...props} />;
+      case 'tareas':
+        return <TasksTab {...props} />;
       case 'cotizador':
         return <QuoterTab {...props} />;
       case 'maquila':
@@ -601,6 +615,7 @@ export default function Home() {
       </div>
 
       <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} onNavigate={navigate} />
+      <TaskHost enabled={isInternal} />
     </div>
   );
 }

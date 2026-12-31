@@ -75,6 +75,7 @@ interface FormState {
   taskRuleDistributorApproval: boolean;
   taskRulePaymentDue: boolean;
   taskRuleWarrantyOpen: boolean;
+  taskRuleMeasure: boolean;
   taskDraftDays: string;
   taskExpiringDays: string;
   taskDefaultUserId: string;
@@ -116,6 +117,7 @@ function toForm(s: SettingsDTO): FormState {
     taskRuleDistributorApproval: s.taskRuleDistributorApproval ?? true,
     taskRulePaymentDue: s.taskRulePaymentDue ?? true,
     taskRuleWarrantyOpen: s.taskRuleWarrantyOpen ?? true,
+    taskRuleMeasure: s.taskRuleMeasure ?? true,
     taskDraftDays: String(s.taskDraftDays ?? 3),
     taskExpiringDays: String(s.taskExpiringDays ?? 3),
     taskDefaultUserId: s.taskDefaultUserId ?? '__auto__',
@@ -330,6 +332,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
           taskRuleDistributorApproval: form.taskRuleDistributorApproval,
           taskRulePaymentDue: form.taskRulePaymentDue,
           taskRuleWarrantyOpen: form.taskRuleWarrantyOpen,
+          taskRuleMeasure: form.taskRuleMeasure,
           taskDraftDays: Math.round(taskDraftDays),
           taskExpiringDays: Math.round(taskExpiringDays),
           taskDefaultUserId:
@@ -918,6 +921,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                     ['taskRuleDistributorApproval', 'Ventas de distribuidor', 'Proyectos en revisión de fábrica (POR_APROBAR).'],
                     ['taskRulePaymentDue', 'Vencimientos de cobro', 'Pagos pactados próximos (3 días) o vencidos con saldo.'],
                     ['taskRuleWarrantyOpen', 'Incidencias posventa', 'Casos abiertos sin fecha programada de atención.'],
+                    ['taskRuleMeasure', 'Levantamientos en obra', 'Visitas de medición programadas para proyectos de cocinas.'],
                   ] as const
                 ).map(([key, label, hint]) => (
                   <div

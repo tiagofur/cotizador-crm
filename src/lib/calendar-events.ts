@@ -10,6 +10,8 @@ export const CALENDAR_EVENT_KINDS = [
   'VENCIMIENTO_PAGO',
   'PAGO',
   'ENTREGA_REALIZADA',
+  'INSTALACION',
+  'LEVANTAMIENTO',
   'POSVENTA',
 ] as const;
 
@@ -24,6 +26,8 @@ export const CALENDAR_EVENT_LABELS: Record<CalendarEventKind, string> = {
   VENCIMIENTO_PAGO: 'Vencimiento pago',
   PAGO: 'Cobro recibido',
   ENTREGA_REALIZADA: 'Entrega realizada',
+  INSTALACION: 'Instalación',
+  LEVANTAMIENTO: 'Levantamiento',
   POSVENTA: 'Posventa',
 };
 
@@ -92,6 +96,20 @@ export const CALENDAR_EVENT_META: Record<CalendarEventKind, CalendarEventMeta> =
     pillCls: 'bg-teal-100 text-teal-900 border-teal-200',
     dotCls: 'bg-teal-500',
   },
+  INSTALACION: {
+    label: 'Instalación',
+    chipLabel: 'Instalaciones',
+    badgeCls: 'bg-violet-50 text-violet-800 border-violet-200',
+    pillCls: 'bg-violet-100 text-violet-900 border-violet-200',
+    dotCls: 'bg-violet-600',
+  },
+  LEVANTAMIENTO: {
+    label: 'Levantamiento',
+    chipLabel: 'Levantamientos',
+    badgeCls: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    pillCls: 'bg-cyan-100 text-cyan-900 border-cyan-200',
+    dotCls: 'bg-cyan-600',
+  },
   POSVENTA: {
     label: 'Posventa',
     chipLabel: 'Posventa',
@@ -109,7 +127,7 @@ export const CALENDAR_PRESETS: Record<
 > = {
   COMERCIAL: {
     label: 'Comercial',
-    kinds: ['TAREA', 'SEGUIMIENTO', 'COTIZACION_VENCE'],
+    kinds: ['TAREA', 'SEGUIMIENTO', 'COTIZACION_VENCE', 'LEVANTAMIENTO'],
   },
   COBROS_ENTREGAS: {
     label: 'Cobros y entregas',
@@ -119,6 +137,7 @@ export const CALENDAR_PRESETS: Record<
       'VENCIMIENTO_PAGO',
       'PAGO',
       'ENTREGA_REALIZADA',
+      'INSTALACION',
       'POSVENTA',
     ],
   },

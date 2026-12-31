@@ -145,6 +145,7 @@ export async function PUT(req: NextRequest) {
         taskRuleDistributorApproval: booleanFlag(body, 'taskRuleDistributorApproval'),
         taskRulePaymentDue: booleanFlag(body, 'taskRulePaymentDue'),
         taskRuleWarrantyOpen: booleanFlag(body, 'taskRuleWarrantyOpen'),
+        taskRuleMeasure: booleanFlag(body, 'taskRuleMeasure'),
         taskDraftDays: taskDraftDaysRaw !== undefined ? Math.round(taskDraftDaysRaw) : undefined,
         taskExpiringDays: taskExpiringDaysRaw !== undefined ? Math.round(taskExpiringDaysRaw) : undefined,
         taskDefaultUserId,

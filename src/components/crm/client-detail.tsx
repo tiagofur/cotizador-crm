@@ -49,6 +49,7 @@ import {
   Trash2,
   CalendarClock,
   History,
+  Ruler,
   Scissors,
   Send,
 } from 'lucide-react';
@@ -70,6 +71,7 @@ import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { waPhone } from '@/lib/crm';
 import LogInteractionDialog from '@/components/crm/log-interaction-dialog';
+import { MeasurementsDialog } from '@/components/crm/measurements-dialog';
 
 interface Props {
   open: boolean;
@@ -154,6 +156,7 @@ export default function ClientDetail({
   const [editing, setEditing] = useState<InteractionDTO | null>(null);
   const [deleting, setDeleting] = useState<InteractionDTO | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [measurementsOpen, setMeasurementsOpen] = useState(false);
 
   const loadHistory = useCallback(async () => {
     setLoading(true);
@@ -524,6 +527,10 @@ export default function ClientDetail({
               WhatsApp
             </Button>
           )}
+          <Button variant="outline" onClick={() => setMeasurementsOpen(true)}>
+            <Ruler className="w-4 h-4 text-violet-700" aria-hidden />
+            Levantamiento
+          </Button>
           <Button variant="outline" onClick={onNewQuotation}>
             <Calculator className="w-4 h-4" aria-hidden />
             Cotizar
@@ -546,6 +553,14 @@ export default function ClientDetail({
           onSaved={handleEdited}
         />
       )}
+
+      <MeasurementsDialog
+        open={measurementsOpen}
+        onOpenChange={setMeasurementsOpen}
+        clientId={client.id}
+        clientName={client.name}
+        clientAddress={client.address}
+      />
 
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent>

@@ -23,6 +23,7 @@ import { getQuoteExpiry } from '@/lib/quote-expiry';
 import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
+import { InstallationsBoard } from '@/components/crm/installations-board';
 import { billableTotal } from '@/lib/payments';
 import CutPlanDialog from '@/components/quotes/cut-plan-dialog';
 import QuotesKanban from '@/components/quotes/quotes-kanban';
@@ -214,7 +215,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const isAdmin = user?.role === 'ADMIN';
 
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'cotizaciones' | 'pedidos'>('cotizaciones');
+  const [view, setView] = useState<'cotizaciones' | 'pedidos' | 'instalaciones'>('cotizaciones');
   const [displayMode, setDisplayMode] = useState<'table' | 'kanban'>('table');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | 'MUEBLE' | 'MAQUILA'>('ALL');
@@ -294,6 +295,13 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const isPedido = (qt: QuotationDTO) => !!qt.orderCode;
   const cotizaciones = useMemo(() => quotations.filter((qt) => !isPedido(qt)), [quotations]);
   const pedidos = useMemo(() => quotations.filter(isPedido), [quotations]);
+  const instalablesCount = useMemo(
+    () =>
+      pedidos.filter(
+        (qt) => qt.kind === 'MUEBLE' && qt.source !== 'DISTRIBUIDOR' && qt.status !== 'CANCELADA'
+      ).length,
+    [pedidos]
+  );
   const visible = view === 'cotizaciones' ? cotizaciones : pedidos;
   const allowedStatuses: QuotationStatus[] =
     view === 'cotizaciones' ? COTIZACION_STATUSES : PEDIDO_STATUSES;
@@ -532,6 +540,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
               [
                 { id: 'cotizaciones', label: 'Cotizaciones', count: cotizaciones.length },
                 { id: 'pedidos', label: 'Pedidos', count: pedidos.length },
+                { id: 'instalaciones', label: 'Instalaciones', count: instalablesCount },
               ] as const
             ).map((t) => (
               <button
@@ -591,7 +600,10 @@ export default function QuotesTab({ onNavigate }: TabProps) {
           </button>
           <button
             type="button"
-            onClick={() => setDisplayMode('kanban')}
+            onClick={() => {
+              if (view === 'instalaciones') setView('cotizaciones');
+              setDisplayMode('kanban');
+            }}
             aria-pressed={displayMode === 'kanban'}
             className={cn(
               'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
@@ -607,6 +619,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       </div>
 
       {/* Toolbar de búsqueda, filtros y ordenamiento */}
+      {!(displayMode === 'table' && view === 'instalaciones') && (
       <Card>
         <CardContent className="p-4 space-y-3">
           <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center">
@@ -752,9 +765,12 @@ export default function QuotesTab({ onNavigate }: TabProps) {
           </div>
         </CardContent>
       </Card>
+      )}
 
-      {/* Contenido: Tabla o Kanban */}
-      {displayMode === 'kanban' ? (
+      {/* Contenido: Instalaciones, Tabla o Kanban */}
+      {displayMode === 'table' && view === 'instalaciones' ? (
+        <InstallationsBoard />
+      ) : displayMode === 'kanban' ? (
         <QuotesKanban
           quotations={kanbanFiltered}
           onOpenDetail={openDetail}

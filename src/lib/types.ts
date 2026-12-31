@@ -296,6 +296,7 @@ export interface SettingsDTO {
   taskRuleDistributorApproval: boolean;
   taskRulePaymentDue: boolean;
   taskRuleWarrantyOpen: boolean;
+  taskRuleMeasure: boolean;
   taskDraftDays: number;
   taskExpiringDays: number;
   taskDefaultUserId: string | null;

@@ -10,6 +10,7 @@ import { conversionProblem } from '@/lib/quotation-status';
 import { statusLogCreate } from '@/lib/server/status-log';
 import { logSaleToCrm } from '@/lib/server/crm';
 import { logDistributorOrderApproved } from '@/lib/server/distributors';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -74,6 +75,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         content: `Se generó el pedido ${orderCode} (cotización ${q.folio}) por ${total} MXN con IVA. Entrega estimada: ${entrega}.`,
       });
     }
+    await recordAudit({
+      user,
+      action: 'ORDER_CREATED',
+      entity: 'Quotation',
+      entityId: id,
+      summary: `Cotización ${q.folio} convertida a pedido ${orderCode}`,
+    });
     return NextResponse.json(updated);
   } catch (e) {
     console.error(e);

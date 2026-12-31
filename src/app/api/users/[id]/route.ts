@@ -4,6 +4,7 @@ import { generateTempPassword, hashPassword, passwordProblem, requireRole, revok
 import { normalizePhone, toUserDTO, userInclude } from '@/lib/server/users';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLES } from '@/lib/types';
+import { recordAuditFromReq } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -111,6 +112,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (data.passwordHash || data.active === false) {
       await revokeUserSessions(id);
     }
+    const deactivated = existing.active && data.active === false;
+    const notes: string[] = [];
+    if (deactivated) notes.push('desactivado');
+    if (data.role && data.role !== existing.role) notes.push(`rol ${existing.role}→${data.role}`);
+    if (data.passwordHash) notes.push(tempPassword ? 'contraseña temporal restablecida' : 'contraseña actualizada');
+    await recordAuditFromReq(req, {
+      action: deactivated ? 'USER_DEACTIVATED' : 'USER_UPDATED',
+      entity: 'User',
+      entityId: user.id,
+      summary: `Usuario ${user.name} (${user.role})${notes.length ? `: ${notes.join(', ')}` : ' actualizado'}`,
+    });
     return NextResponse.json({ user: toUserDTO(user), ...(tempPassword ? { tempPassword } : {}) });
   } catch (e) {
     const unique = typeof e === 'object' && e !== null && 'code' in e && (e as { code?: unknown }).code === 'P2002';

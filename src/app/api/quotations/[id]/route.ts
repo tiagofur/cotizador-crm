@@ -9,6 +9,7 @@ import { persistAppliedCutPlan } from '@/lib/server/cut-plans';
 import { syncLastContact } from '@/lib/server/crm';
 import { statusLogCreate } from '@/lib/server/status-log';
 import { getAuthUser } from '@/lib/server/auth';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -194,6 +195,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (statusChanged && data.status === 'ENVIADA') {
       await logQuotationInteraction(quotation, quotation.items.length);
     }
+    if (statusChanged) {
+      await recordAudit({
+        user,
+        action: 'QUOTATION_STATUS_CHANGED',
+        entity: 'Quotation',
+        entityId: id,
+        summary: `Estado de ${quotation.orderCode ?? quotation.folio} cambiado de ${fromStatus} a ${String(data.status)}`,
+      });
+    }
     return NextResponse.json(quotation);
   } catch {
     return NextResponse.json({ error: 'Error al actualizar cotización' }, { status: 400 });
@@ -226,11 +236,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: Params) {
-  const denied = await requireRole(_req, 'ADMIN');
+export async function DELETE(req: NextRequest, { params }: Params) {
+  const denied = await requireRole(req, 'ADMIN');
   if (denied) return denied;
   const { id } = await params;
   try {
+    const user = await getAuthUser(req);
     const existing = await db.quotation.findUnique({
       where: { id },
       select: { folio: true, orderCode: true, clientId: true },
@@ -269,6 +280,13 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     });
     // Sin esa nota, el "último contacto" del cliente puede corresponder a otra interacción
     if (existing.clientId) await syncLastContact(existing.clientId);
+    await recordAudit({
+      user,
+      action: 'QUOTATION_DELETED',
+      entity: 'Quotation',
+      entityId: id,
+      summary: `Documento ${existing.orderCode ?? existing.folio} eliminado`,
+    });
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Error al eliminar cotización' }, { status: 400 });

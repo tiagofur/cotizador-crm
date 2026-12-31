@@ -9,6 +9,7 @@ import { retryTransient, serialized } from '@/lib/server/serialize';
 import { currentPolicy, listCasesFor, loadCase, warrantyKindOf } from '@/lib/server/warranty';
 import { parseDeliveryDate } from '@/lib/server/queries';
 import { caseOpenProblem } from '@/lib/warranty';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -127,7 +128,16 @@ export async function POST(req: NextRequest, { params }: Params) {
       )
     );
     if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
-    return NextResponse.json({ case: await loadCase(result.id) }, { status: 201 });
+    const loaded = await loadCase(result.id);
+    const q = await db.quotation.findUnique({ where: { id }, select: { folio: true, orderCode: true } });
+    await recordAudit({
+      user,
+      action: 'WARRANTY_CASE_OPENED',
+      entity: 'WarrantyCase',
+      entityId: result.id,
+      summary: `Caso de garantía abierto en ${q?.orderCode ?? q?.folio ?? id}`,
+    });
+    return NextResponse.json({ case: loaded }, { status: 201 });
   } catch (e) {
     if (isUniqueViolation(e)) {
       const again = await replayOf();

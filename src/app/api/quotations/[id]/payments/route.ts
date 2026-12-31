@@ -6,6 +6,7 @@ import { round2 } from '@/lib/num';
 import { billableTotal, paymentInputProblem } from '@/lib/payments';
 import { isUniqueViolation, listPayments, paymentSummary } from '@/lib/server/payments';
 import { parseDeliveryDate } from '@/lib/server/queries';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const q = await db.quotation.findUnique({
     where: { id },
-    select: { id: true, applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true, orderCode: true, status: true },
+    select: { id: true, folio: true, applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true, orderCode: true, status: true },
   });
   if (!q) return NextResponse.json({ error: 'Pedido no encontrado' }, { status: 404 });
   const orderTotal = billableTotal(q);
@@ -84,6 +85,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         createdById: user?.id ?? null,
         createdByName: user?.name ?? null,
       },
+    });
+    await recordAudit({
+      user,
+      action: 'PAYMENT_CREATED',
+      entity: 'Payment',
+      entityId: payment.id,
+      summary: `Cobro registrado en ${q.orderCode ?? q.folio} por $${payment.amount.toFixed(2)} (${payment.method})`,
     });
     return NextResponse.json({ payment, summary: await paymentSummary(id, orderTotal) }, { status: 201 });
   } catch (e) {

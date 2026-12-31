@@ -16,6 +16,7 @@ import {
   type Resolution,
   type Responsibility,
 } from '@/lib/warranty';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string; caseId: string }> };
 
@@ -176,7 +177,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       )
     );
     if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
-    return NextResponse.json({ case: await loadCase(result.id) });
+    const loaded = await loadCase(result.id);
+    const q = await db.quotation.findUnique({ where: { id }, select: { folio: true, orderCode: true } });
+    const rawAction = String(body.action ?? '');
+    await recordAudit({
+      user,
+      action: rawAction === 'resolve' ? 'WARRANTY_CASE_RESOLVED' : 'WARRANTY_CASE_UPDATED',
+      entity: 'WarrantyCase',
+      entityId: caseId,
+      summary: `Caso de garantía ${rawAction === 'resolve' ? 'resuelto' : 'actualizado'} en ${q?.orderCode ?? q?.folio ?? id} (${rawAction || 'cambio'})`,
+    });
+    return NextResponse.json({ case: loaded });
   } catch (e) {
     console.error('PATCH /api/quotations/[id]/cases/[caseId] error:', e);
     return NextResponse.json({ error: 'No se pudo actualizar el caso' }, { status: 500 });

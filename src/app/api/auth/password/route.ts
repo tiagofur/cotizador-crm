@@ -11,6 +11,7 @@ import {
   setSessionCookie,
   verifyPassword,
 } from '@/lib/server/auth';
+import { recordAudit } from '@/lib/server/audit';
 
 export async function POST(req: NextRequest) {
   const user = await getAuthUser(req);
@@ -40,6 +41,13 @@ export async function POST(req: NextRequest) {
       data: { passwordHash, mustChangePassword: false },
     });
     await revokeUserSessions(user.id);
+    await recordAudit({
+      user,
+      action: 'PASSWORD_CHANGED',
+      entity: 'User',
+      entityId: user.id,
+      summary: 'Contraseña actualizada por el propio usuario',
+    });
     const res = NextResponse.json({ ok: true });
     setSessionCookie(
       res,

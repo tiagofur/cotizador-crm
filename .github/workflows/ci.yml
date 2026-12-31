@@ -99,5 +99,12 @@ jobs:
       - name: E2E de entregas
         run: bun scripts/e2e-entregas.ts
 
+      - name: E2E de bitácora de auditoría
+        run: |
+          rm -f /tmp/ci-audit.db /tmp/ci-audit.db-shm /tmp/ci-audit.db-wal
+          DATABASE_URL=file:/tmp/ci-audit.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-audit.db bun scripts/e2e-audit.ts
+          rm -f /tmp/ci-audit.db /tmp/ci-audit.db-shm /tmp/ci-audit.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

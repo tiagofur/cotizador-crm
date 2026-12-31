@@ -175,5 +175,14 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-reports.db bun scripts/e2e-reports.ts
           rm -f /tmp/ci-reports.db /tmp/ci-reports.db-shm /tmp/ci-reports.db-wal
 
+      - name: E2E de conector MCP y OAuth 2.1
+        run: |
+          rm -f /tmp/ci-mcp.db /tmp/ci-mcp.db-shm /tmp/ci-mcp.db-wal
+          DATABASE_URL=file:/tmp/ci-mcp.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-mcp.db bun prisma/seed.ts
+          DATABASE_URL=file:/tmp/ci-mcp.db bun scripts/e2e-mcp-oauth.ts
+          DATABASE_URL=file:/tmp/ci-mcp.db bun scripts/e2e-mcp-tools.ts
+          rm -f /tmp/ci-mcp.db /tmp/ci-mcp.db-shm /tmp/ci-mcp.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

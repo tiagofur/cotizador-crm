@@ -227,9 +227,10 @@ model User {
   clientId           String?  @unique
   client             Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
   ownedClients       Client[] @relation("ClientOwner")
-  assignedTasks      Task[]   @relation("TaskAssignee")
-  createdTasks       Task[]   @relation("TaskCreator")
-  createdAt          DateTime @default(now())
+  assignedTasks      Task[]       @relation("TaskAssignee")
+  createdTasks       Task[]       @relation("TaskCreator")
+  oauthGrants        OAuthGrant[]
+  createdAt          DateTime     @default(now())
   updatedAt          DateTime @updatedAt
 }
 
@@ -858,4 +859,45 @@ model TaskCrmEntry {
 
   @@unique([taskId, kind])
   @@index([taskId])
+}
+
+/// Cliente OAuth 2.1 registrado dinámicamente (RFC 7591) para conectores MCP
+model OAuthClient {
+  id                      String       @id @default(cuid())
+  clientId                String       @unique
+  clientName              String
+  redirectUris            String
+  grantTypes              String       @default("[\"authorization_code\",\"refresh_token\"]")
+  responseTypes           String       @default("[\"code\"]")
+  tokenEndpointAuthMethod String       @default("none")
+  scope                   String       @default("mcp")
+  grants                  OAuthGrant[]
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+}
+
+/// Autorización OAuth 2.1 con PKCE (solo hashes SHA-256 de códigos y refresh tokens)
+model OAuthGrant {
+  id                  String      @id @default(cuid())
+  clientId            String
+  client              OAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId              String
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scope               String      @default("mcp")
+  redirectUri         String
+  codeChallenge       String
+  codeChallengeMethod String      @default("S256")
+  authCodeHash        String?     @unique
+  authCodeExpiresAt   DateTime?
+  authCodeUsedAt      DateTime?
+  refreshTokenHash    String?     @unique
+  refreshExpiresAt    DateTime?
+  /// Lista JSON de hashes SHA-256 ya rotados para detectar reuso y revocar el grant
+  usedRefreshHashes   String      @default("[]")
+  revokedAt           DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([clientId])
 }

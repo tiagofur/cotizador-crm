@@ -30,13 +30,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const problem = conversionProblem({ status: q.status, cutsEstimated: !!q.cutsEstimated });
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-    let orderCode = await nextOrderCode();
-    // garantiza unicidad ante carreras/conteo distinto
-    while (await db.quotation.findUnique({ where: { orderCode } })) {
-      const year = new Date().getFullYear();
-      const n = Number(orderCode.split('-')[2]) + 1;
-      orderCode = `PED-${year}-${String(n).padStart(4, '0')}`;
-    }
+    const orderCode = await nextOrderCode();
 
     // Partidas de cocina sin copia del despiece (documentos anteriores a la copia): se copia ahora,
     // al volverse pedido, para que producción ya no dependa del catálogo

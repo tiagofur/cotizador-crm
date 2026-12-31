@@ -4,6 +4,7 @@ import { computeQuoteTotals, effectiveCostPerM2, frozenQuotePrices, type FrozenQ
 import { computeMaquilaTotals, frozenMaterialCosts, planFromPieces, withFrozenCosts, type FrozenMaterialCosts, type MaquilaLineLike, type MaquilaPieceLike } from '@/lib/maquila-pricing';
 import { buildItemSnapshot, type ItemSnapshot } from '@/lib/server/quotation-snapshot';
 import type { Prisma } from '@prisma/client';
+import { nextSequentialFolio, type FolioSource } from '@/lib/server/folios';
 
 export const furnitureInclude = {
   pieces: { orderBy: { order: 'asc' as const }, include: { material: true } },
@@ -140,30 +141,24 @@ export interface QuotationCreateInput {
   pricing?: 'keep' | 'current';
 }
 
-/** Número más alto ya usado en folios con formato PREFIJO-AAAA-NNNN.
- *  (count + 1 choca con un folio existente en cuanto se borra un documento que no sea el último) */
-function maxUsedNumber(values: (string | null)[], head: string): number {
-  let max = 0;
-  for (const v of values) {
-    const n = Number((v ?? '').slice(head.length));
-    if (Number.isFinite(n) && n > max) max = n;
-  }
-  return max;
-}
+/** Fuentes de folios usados: arrancan el contador del año y sirven de red de seguridad. */
+const quotationFolioSource: FolioSource = {
+  usedInYear: async (head) => (await db.quotation.findMany({ where: { folio: { startsWith: head } }, select: { folio: true } })).map((r) => r.folio),
+  taken: async (folio) => !!(await db.quotation.findUnique({ where: { folio }, select: { id: true } })),
+};
+const orderCodeSource: FolioSource = {
+  usedInYear: async (head) => (await db.quotation.findMany({ where: { orderCode: { startsWith: head } }, select: { orderCode: true } })).map((r) => r.orderCode),
+  taken: async (orderCode) => !!(await db.quotation.findUnique({ where: { orderCode }, select: { id: true } })),
+};
 
-const padSequence = (n: number) => String(n).padStart(4, '0');
-
+/** Folio consecutivo atómico COT-AAAA-NNNN (año de México; no se reutiliza al borrar). */
 export async function nextFolio(): Promise<string> {
-  const head = `COT-${new Date().getFullYear()}-`;
-  const rows = await db.quotation.findMany({ where: { folio: { startsWith: head } }, select: { folio: true } });
-  return head + padSequence(maxUsedNumber(rows.map((r) => r.folio), head) + 1);
+  return nextSequentialFolio('COT', quotationFolioSource);
 }
 
-/** Folio consecutivo de maquila: MAQ-YYYY-NNNN (secuencia independiente) */
+/** Folio consecutivo de maquila: MAQ-AAAA-NNNN (secuencia independiente) */
 export async function nextMaquilaFolio(): Promise<string> {
-  const head = `MAQ-${new Date().getFullYear()}-`;
-  const rows = await db.quotation.findMany({ where: { folio: { startsWith: head } }, select: { folio: true } });
-  return head + padSequence(maxUsedNumber(rows.map((r) => r.folio), head) + 1);
+  return nextSequentialFolio('MAQ', quotationFolioSource);
 }
 
 /** Material con costo/m² efectivo (hoja ÷ m² × merma) para cálculo server-side */
@@ -378,9 +373,7 @@ export async function updateQuotationFromInput(id: string, input: QuotationCreat
 }
 
 export async function nextOrderCode(): Promise<string> {
-  const head = `PED-${new Date().getFullYear()}-`;
-  const rows = await db.quotation.findMany({ where: { orderCode: { startsWith: head } }, select: { orderCode: true } });
-  return head + padSequence(maxUsedNumber(rows.map((r) => r.orderCode), head) + 1);
+  return nextSequentialFolio('PED', orderCodeSource);
 }
 
 /** true si el error es la violación de una restricción unique de Prisma */

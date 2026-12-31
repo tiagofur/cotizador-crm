@@ -679,3 +679,9 @@ model CorrectiveWork {
 
   @@index([caseId])
 }
+
+/// Consecutivo atómico de folios por PREFIJO-AÑO (COT-2026, PED-2026, MAQ-2026)
+model FolioCounter {
+  key   String @id
+  value Int    @default(0)
+}

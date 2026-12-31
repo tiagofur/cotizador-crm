@@ -57,6 +57,15 @@ jobs:
           DATABASE_URL=file:/tmp/ci-backup-test.db bun scripts/e2e-backup.ts
           rm -f /tmp/ci-backup-test.db /tmp/ci-backup-test.db-shm /tmp/ci-backup-test.db-wal
 
+      - name: E2E de fechas de negocio y folios
+        run: |
+          bun scripts/e2e-business-time.ts
+          TZ=UTC bun scripts/e2e-business-time.ts
+          rm -f /tmp/ci-folios.db /tmp/ci-folios.db-shm /tmp/ci-folios.db-wal
+          DATABASE_URL=file:/tmp/ci-folios.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-folios.db bun scripts/e2e-folios.ts
+          rm -f /tmp/ci-folios.db /tmp/ci-folios.db-shm /tmp/ci-folios.db-wal
+
       - name: E2E de flujos internos
         run: bun scripts/e2e-flujos-internos.ts
 

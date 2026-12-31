@@ -392,6 +392,19 @@ export interface QuotationStatusLogDTO {
   createdAt: string;
 }
 
+export type OrderDelayState = 'ATRASADO' | 'POR_VENCER' | 'EN_TIEMPO';
+
+export interface OrderDelaySummary {
+  state: OrderDelayState;
+  commitmentDate: string;
+  commitmentIsEstimated: boolean;
+  daysLate: number;
+  daysRemaining: number;
+  daysOpen: number;
+  queuePosition: number;
+  label: string;
+}
+
 export interface QuotationOperationalSummary {
   paidNet: number;
   balance: number;
@@ -404,6 +417,7 @@ export interface QuotationOperationalSummary {
   openCasesCount: number;
   installationStatus: 'NO_APLICA' | 'PENDIENTE_AGENDAR' | 'AGENDADA' | 'INSTALADA';
   installationScheduledAt: string | null;
+  delay?: OrderDelaySummary | null;
 }
 
 export interface QuotationDTO {

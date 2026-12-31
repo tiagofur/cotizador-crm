@@ -9,7 +9,7 @@ import { readUrlState, updateUrlState, URL_STATE_EVENT } from '@/lib/url-state';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLE_LABELS } from '@/lib/types';
 import DashboardTab from '@/components/tabs/DashboardTab';
-import AgendaTab from '@/components/tabs/AgendaTab';
+import CalendarTab from '@/components/tabs/CalendarTab';
 import FurnitureTab from '@/components/tabs/FurnitureTab';
 import CatalogTab from '@/components/tabs/CatalogTab';
 import QuoterTab from '@/components/tabs/QuoterTab';
@@ -157,7 +157,8 @@ export default function Home() {
   useEffect(() => {
     const syncFromUrl = () => {
       const state = readUrlState();
-      const nextTab: TabId = isValidTab(state.tab) ? state.tab : 'inicio';
+      const normalizedTab = state.tab === 'calendario' ? 'agenda' : state.tab;
+      const nextTab: TabId = isValidTab(normalizedTab) ? normalizedTab : 'inicio';
       setPickedTab(nextTab);
       setActiveSubTab(state.sub ?? undefined);
       setOpenQuotationId(state.cot ?? null);
@@ -427,7 +428,7 @@ export default function Home() {
       case 'inicio':
         return <DashboardTab {...props} />;
       case 'agenda':
-        return <AgendaTab {...props} />;
+        return <CalendarTab {...props} />;
       case 'tareas':
         return <TasksTab {...props} />;
       case 'cotizador':

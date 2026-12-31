@@ -152,5 +152,13 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-auto-tasks.db bun scripts/e2e-auto-tasks.ts
           rm -f /tmp/ci-auto-tasks.db /tmp/ci-auto-tasks.db-shm /tmp/ci-auto-tasks.db-wal
 
+      - name: E2E de calendario unificado derivado
+        run: |
+          rm -f /tmp/ci-calendar.db /tmp/ci-calendar.db-shm /tmp/ci-calendar.db-wal
+          DATABASE_URL=file:/tmp/ci-calendar.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-calendar.db bun scripts/e2e-calendar.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-calendar.db bun scripts/e2e-calendar.ts
+          rm -f /tmp/ci-calendar.db /tmp/ci-calendar.db-shm /tmp/ci-calendar.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

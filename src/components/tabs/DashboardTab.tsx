@@ -86,6 +86,28 @@ interface DashboardOperations {
     estimatedDeliveryAt: string;
     overdue: boolean;
   }[];
+  orderDelays?: {
+    totalOpen: number;
+    overdueCount: number;
+    dueSoonCount: number;
+    onTimeCount: number;
+    top: {
+      quotationId: string;
+      folio: string;
+      orderCode: string;
+      kind: string;
+      status: string;
+      clientName: string;
+      commitmentDate: string;
+      state: 'ATRASADO' | 'POR_VENCER' | 'EN_TIEMPO';
+      daysLate: number;
+      daysRemaining: number;
+      daysOpen: number;
+      balance: number;
+      queuePosition: number;
+      label: string;
+    }[];
+  };
   openCasesCount: number;
   scheduledCasesCount: number;
   pendingSolicitudesCount: number;
@@ -433,6 +455,82 @@ export default function DashboardTab({ onNavigate }: TabProps) {
         </Card>
 
         <div className="space-y-4">
+          {ops?.orderDelays && ops.orderDelays.totalOpen > 0 && (
+            <Card>
+              <CardHeader className="pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarClock className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                    Pedidos comprometidos / atrasados
+                  </CardTitle>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {ops.orderDelays.overdueCount > 0 && (
+                      <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 text-[10px]">
+                        {ops.orderDelays.overdueCount} atrasado{ops.orderDelays.overdueCount === 1 ? '' : 's'}
+                      </Badge>
+                    )}
+                    {ops.orderDelays.dueSoonCount > 0 && (
+                      <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px]">
+                        {ops.orderDelays.dueSoonCount} por vencer
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="border-stone-200 bg-stone-50 text-stone-600 text-[10px]">
+                      {ops.orderDelays.onTimeCount} en tiempo
+                    </Badge>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1.5">
+                  {ops.orderDelays.top.slice(0, 5).map((item) => (
+                    <li key={item.quotationId}>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('cotizaciones', { cot: item.orderCode || item.folio })}
+                        className={cn(
+                          'w-full rounded-lg border px-2.5 py-2 text-left text-xs transition-colors hover:bg-stone-50',
+                          item.state === 'ATRASADO'
+                            ? 'border-rose-200 bg-rose-50/40'
+                            : item.state === 'POR_VENCER'
+                              ? 'border-amber-200 bg-amber-50/40'
+                              : 'border-stone-200 bg-white'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-semibold text-stone-900 truncate">
+                            <span className="rounded bg-stone-100 border border-stone-200 px-1 py-px text-[10px] font-semibold text-stone-600 tabular-nums">
+                              #{item.queuePosition}
+                            </span>
+                            {item.orderCode}
+                          </span>
+                          <span
+                            className={cn(
+                              'shrink-0 font-medium',
+                              item.state === 'ATRASADO'
+                                ? 'text-rose-700'
+                                : item.state === 'POR_VENCER'
+                                  ? 'text-amber-800'
+                                  : 'text-stone-600'
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 mt-0.5 text-stone-500">
+                          <span className="truncate">{item.clientName}</span>
+                          <span className="shrink-0 tabular-nums text-[11px]">
+                            {formatDate(item.commitmentDate)}
+                            {item.balance > 0.005 ? ` · Saldo ${money(item.balance)}` : ''}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">

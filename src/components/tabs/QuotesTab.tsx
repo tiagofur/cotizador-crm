@@ -97,7 +97,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useFillHeight } from '@/hooks/use-fill-height';
 
-type SortOption = 'recientes' | 'entrega' | 'monto_desc' | 'monto_asc';
+type SortOption = 'recientes' | 'fifo' | 'entrega' | 'monto_desc' | 'monto_asc';
 
 /** Normaliza texto para búsqueda (minúsculas y sin acentos) */
 function norm(s: string): string {
@@ -296,8 +296,11 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const allowedStatuses: QuotationStatus[] =
     view === 'cotizaciones' ? COTIZACION_STATUSES : PEDIDO_STATUSES;
 
+  const isRowOverdue = (qt: QuotationDTO) =>
+    qt.summary?.delay ? qt.summary.delay.state === 'ATRASADO' : isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status);
+
   const overdueDeliveryCount = useMemo(
-    () => visible.filter((qt) => isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status)).length,
+    () => visible.filter(isRowOverdue).length,
     [visible]
   );
   const pendingBalanceCount = useMemo(
@@ -311,7 +314,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       if (statusFilter !== 'ALL' && qt.status !== statusFilter) return false;
       if (kindFilter !== 'ALL' && qt.kind !== kindFilter) return false;
       if (sourceFilter !== 'ALL' && qt.source !== sourceFilter) return false;
-      if (onlyOverdueDelivery && !isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status)) return false;
+      if (onlyOverdueDelivery && !isRowOverdue(qt)) return false;
       if (
         onlyPendingBalance &&
         view === 'pedidos' &&
@@ -322,7 +325,13 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       return matchesSearch(qt, q);
     });
     const sorted = [...list];
-    if (sortBy === 'entrega') {
+    if (sortBy === 'fifo') {
+      sorted.sort((a, b) => {
+        const qa = a.summary?.delay?.queuePosition ?? Infinity;
+        const qb = b.summary?.delay?.queuePosition ?? Infinity;
+        return qa - qb;
+      });
+    } else if (sortBy === 'entrega') {
       sorted.sort((a, b) => {
         const ta = a.estimatedDeliveryAt ? new Date(a.estimatedDeliveryAt).getTime() : Infinity;
         const tb = b.estimatedDeliveryAt ? new Date(b.estimatedDeliveryAt).getTime() : Infinity;
@@ -351,7 +360,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
     return quotations.filter((qt) => {
       if (kindFilter !== 'ALL' && qt.kind !== kindFilter) return false;
       if (sourceFilter !== 'ALL' && qt.source !== sourceFilter) return false;
-      if (onlyOverdueDelivery && !isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status)) return false;
+      if (onlyOverdueDelivery && !isRowOverdue(qt)) return false;
       return matchesSearch(qt, q);
     });
   }, [quotations, search, kindFilter, sourceFilter, onlyOverdueDelivery]);
@@ -662,6 +671,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="recientes">Orden: recientes</SelectItem>
+                    <SelectItem value="fifo">Orden: cola FIFO</SelectItem>
                     <SelectItem value="entrega">Orden: entrega próx.</SelectItem>
                     <SelectItem value="monto_desc">Orden: mayor monto</SelectItem>
                     <SelectItem value="monto_asc">Orden: menor monto</SelectItem>
@@ -958,7 +968,48 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                       </TableCell>
                     )}
                     <TableCell className="whitespace-nowrap">
-                      {entrega ? (
+                      {qt.summary?.delay ? (
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="rounded bg-stone-100 border border-stone-200 px-1 py-px text-[10px] font-semibold text-stone-600 tabular-nums"
+                              title={`Turno #${qt.summary.delay.queuePosition} en cola FIFO (${qt.summary.delay.daysOpen} d abierto)`}
+                            >
+                              #{qt.summary.delay.queuePosition}
+                            </span>
+                            <span
+                              className={cn(
+                                'text-xs font-medium',
+                                qt.summary.delay.state === 'ATRASADO'
+                                  ? 'text-rose-600'
+                                  : qt.summary.delay.state === 'POR_VENCER'
+                                    ? 'text-amber-700'
+                                    : 'text-stone-600'
+                              )}
+                              title={
+                                qt.summary.delay.commitmentIsEstimated
+                                  ? 'Fecha compromiso estimada por plazo del catálogo'
+                                  : 'Fecha compromiso capturada'
+                              }
+                            >
+                              {formatDate(qt.summary.delay.commitmentDate)}
+                              {qt.summary.delay.commitmentIsEstimated && ' est.'}
+                            </span>
+                          </div>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded border px-1.5 py-px text-[10px] font-semibold',
+                              qt.summary.delay.state === 'ATRASADO'
+                                ? 'bg-rose-100 border-rose-200 text-rose-700'
+                                : qt.summary.delay.state === 'POR_VENCER'
+                                  ? 'bg-amber-100 border-amber-200 text-amber-800'
+                                  : 'bg-stone-50 border-stone-200 text-stone-600'
+                            )}
+                          >
+                            {qt.summary.delay.label}
+                          </span>
+                        </div>
+                      ) : entrega ? (
                         <span
                           className={cn(
                             'text-xs font-medium',

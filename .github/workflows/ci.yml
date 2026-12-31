@@ -121,5 +121,13 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-quote-expiry.db bun scripts/e2e-quote-expiry.ts
           rm -f /tmp/ci-quote-expiry.db /tmp/ci-quote-expiry.db-shm /tmp/ci-quote-expiry.db-wal
 
+      - name: E2E de monitor de atrasos y cola FIFO
+        run: |
+          rm -f /tmp/ci-order-delays.db /tmp/ci-order-delays.db-shm /tmp/ci-order-delays.db-wal
+          DATABASE_URL=file:/tmp/ci-order-delays.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-order-delays.db bun scripts/e2e-order-delays.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-order-delays.db bun scripts/e2e-order-delays.ts
+          rm -f /tmp/ci-order-delays.db /tmp/ci-order-delays.db-shm /tmp/ci-order-delays.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

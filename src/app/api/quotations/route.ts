@@ -8,6 +8,7 @@ import { quotationInputProblem } from '@/lib/server/quotation-input';
 import { persistAppliedCutPlan } from '@/lib/server/cut-plans';
 import { billableTotal, dueSchedule, summarizePayments, todayDay } from '@/lib/payments';
 import { deliveryProgress, type OrderedLine } from '@/lib/deliveries';
+import { buildOrderDelayQueue } from '@/lib/order-delays';
 import type { QuotationOperationalSummary } from '@/lib/types';
 
 const Q_NUM_KEYS = ['factorSnapshot', 'laborSnapshot', 'furnitureCost', 'furnitureSale', 'countertopMl', 'countertopCost', 'countertopSale', 'ivaAmount', 'totalWithIva', 'distributorFurniture', 'distributorCountertop', 'distributorIva', 'distributorTotal', 'customerSubtotal', 'customerIva', 'customerTotal', 'customerMarkup', 'cutUnitCost', 'edgeBandUnitCost', 'materialsTotal', 'servicesTotal'];
@@ -62,10 +63,10 @@ export async function GET(req: NextRequest) {
 
   if (orderIds.length > 0) {
     const today = todayDay();
-    const [payments, dues, deliveries, openCases] = await Promise.all([
+    const [payments, dues, deliveries, openCases, settings] = await Promise.all([
       db.payment.findMany({
         where: { quotationId: { in: orderIds } },
-        select: { quotationId: true, kind: true, amount: true },
+        select: { id: true, quotationId: true, kind: true, amount: true, paidAt: true, reversesId: true },
       }),
       db.paymentDue.findMany({
         where: { quotationId: { in: orderIds } },
@@ -79,6 +80,10 @@ export async function GET(req: NextRequest) {
         by: ['quotationId'],
         where: { quotationId: { in: orderIds }, status: { not: 'RESUELTO' } },
         _count: { _all: true },
+      }),
+      db.settings.findUnique({
+        where: { id: 'default' },
+        select: { deliveryDaysCocina: true, deliveryDaysMaquila: true },
       }),
     ]);
 
@@ -105,6 +110,29 @@ export async function GET(req: NextRequest) {
       casesByQ.set(c.quotationId, c._count._all);
     }
 
+    const delayQueue = buildOrderDelayQueue(
+      quotations
+        .filter((q) => q.orderCode != null)
+        .map((q) => ({
+          id: q.id,
+          folio: q.folio,
+          orderCode: q.orderCode,
+          kind: q.kind,
+          status: q.status,
+          clientName: q.clientName,
+          applyDistributor: q.applyDistributor,
+          source: q.source,
+          totalWithIva: q.totalWithIva,
+          distributorTotal: q.distributorTotal,
+          estimatedDeliveryAt: q.estimatedDeliveryAt,
+          productionStartedAt: q.productionStartedAt,
+          createdAt: q.createdAt,
+          payments: payByQ.get(q.id) ?? [],
+        })),
+      settings ?? undefined
+    );
+    const delayById = new Map(delayQueue.map((d) => [d.quotationId, d]));
+
     for (const q of quotations) {
       if (!q.orderCode) continue;
       const total = billableTotal(q);
@@ -129,6 +157,7 @@ export async function GET(req: NextRequest) {
               ? 'AGENDADA'
               : 'PENDIENTE_AGENDAR';
 
+      const delayItem = delayById.get(q.id);
       summaryById.set(q.id, {
         paidNet: round2(paySum.collected),
         balance: q.status === 'CANCELADA' ? 0 : round2(paySum.pending),
@@ -141,6 +170,18 @@ export async function GET(req: NextRequest) {
         openCasesCount: casesByQ.get(q.id) ?? 0,
         installationStatus,
         installationScheduledAt: q.installationScheduledAt ? q.installationScheduledAt.toISOString() : null,
+        delay: delayItem
+          ? {
+              state: delayItem.state,
+              commitmentDate: delayItem.commitmentDate,
+              commitmentIsEstimated: delayItem.commitmentIsEstimated,
+              daysLate: delayItem.daysLate,
+              daysRemaining: delayItem.daysRemaining,
+              daysOpen: delayItem.daysOpen,
+              queuePosition: delayItem.queuePosition,
+              label: delayItem.label,
+            }
+          : null,
       });
     }
   }

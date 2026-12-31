@@ -6,6 +6,7 @@ import { internalDocumentsWhere } from '@/lib/server/distributors';
 import { round2 } from '@/lib/num';
 import { billableTotal, dueSchedule, summarizePayments, todayDay } from '@/lib/payments';
 import { isDeliveryOverdue } from '@/lib/quotation-status';
+import { buildOrderDelayQueue, summarizeOrderDelays } from '@/lib/order-delays';
 
 const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -48,16 +49,18 @@ export async function GET(req: NextRequest) {
         id: true,
         folio: true,
         orderCode: true,
+        kind: true,
         source: true,
         status: true,
         applyDistributor: true,
         totalWithIva: true,
         distributorTotal: true,
         estimatedDeliveryAt: true,
+        productionStartedAt: true,
         clientName: true,
         client: { select: { name: true, company: true } },
         createdAt: true,
-        payments: { select: { kind: true, amount: true } },
+        payments: { select: { id: true, kind: true, amount: true, paidAt: true, reversesId: true } },
         dues: { select: { id: true, dueDate: true, amount: true, createdAt: true } },
       },
     }),
@@ -174,6 +177,30 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const delayQueue = buildOrderDelayQueue(
+    activeOrders.map((o) => ({
+      id: o.id,
+      folio: o.folio,
+      orderCode: o.orderCode,
+      kind: o.kind,
+      status: o.status,
+      clientName:
+        o.source === 'DISTRIBUIDOR' && o.client ? (o.client.company || o.client.name) : o.clientName,
+      applyDistributor: o.applyDistributor,
+      source: o.source,
+      totalWithIva: o.totalWithIva,
+      distributorTotal: o.distributorTotal,
+      estimatedDeliveryAt: o.estimatedDeliveryAt,
+      productionStartedAt: o.productionStartedAt,
+      createdAt: o.createdAt,
+      payments: o.payments,
+    })),
+    settings,
+    now
+  );
+  const delaySummary = summarizeOrderDelays(delayQueue);
+  overdueDeliveriesCount = delaySummary.overdueCount;
+
   return NextResponse.json({
     furnitureCount,
     piecesCount,
@@ -192,6 +219,13 @@ export async function GET(req: NextRequest) {
       ordersReady,
       overdueDeliveriesCount,
       upcomingDeliveries: upcomingDeliveriesRaw.slice(0, 5),
+      orderDelays: {
+        totalOpen: delaySummary.totalOpen,
+        overdueCount: delaySummary.overdueCount,
+        dueSoonCount: delaySummary.dueSoonCount,
+        onTimeCount: delaySummary.onTimeCount,
+        top: delaySummary.urgent.slice(0, 8),
+      },
       openCasesCount,
       scheduledCasesCount,
       pendingSolicitudesCount,

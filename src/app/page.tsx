@@ -21,6 +21,7 @@ import ClientsTab from '@/components/tabs/ClientsTab';
 import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
 import TasksTab from '@/components/tabs/TasksTab';
+import ReportsTab from '@/components/tabs/ReportsTab';
 import { TaskHost } from '@/components/tasks/task-host';
 import ChangePasswordDialog from '@/components/account/change-password-dialog';
 import GlobalSearch from '@/components/layout/global-search';
@@ -30,6 +31,7 @@ import {
   AlertCircle,
   Armchair,
   Banknote,
+  BarChart3,
   Boxes,
   Calculator,
   CalendarDays,
@@ -65,6 +67,7 @@ export type TabId =
   | 'cotizaciones'
   | 'cobros'
   | 'posventa'
+  | 'reportes'
   | 'clientes'
   | 'distribuidores'
   | 'config';
@@ -105,6 +108,7 @@ const TABS: {
   { id: 'cotizaciones', label: 'Cotizaciones', group: 'operacion', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cobros', label: 'Cobros', group: 'operacion', icon: Banknote, roles: ['ADMIN', 'TIENDA'] },
   { id: 'posventa', label: 'Posventa', group: 'operacion', icon: LifeBuoy, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'reportes', label: 'Reportes', group: 'operacion', icon: BarChart3, roles: ['ADMIN', 'TIENDA'] },
   { id: 'cotizador', label: 'Cotizador', group: 'cotizadores', icon: Calculator, roles: ['ADMIN', 'TIENDA'] },
   { id: 'maquila', label: 'Maquila', group: 'cotizadores', icon: Scissors, roles: ['ADMIN', 'TIENDA'] },
   { id: 'clientes', label: 'Clientes (CRM)', group: 'comercial', icon: Users, roles: ['ADMIN', 'TIENDA'] },
@@ -441,6 +445,8 @@ export default function Home() {
         return <PaymentsTab {...props} />;
       case 'posventa':
         return <AftersalesTab {...props} />;
+      case 'reportes':
+        return <ReportsTab {...props} />;
       case 'clientes':
         return <ClientsTab {...props} />;
       case 'distribuidores':

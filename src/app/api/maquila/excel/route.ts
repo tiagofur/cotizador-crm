@@ -5,8 +5,7 @@
  * ============================================================ */
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
-import * as XLSX from 'xlsx';
-import ExcelJS from 'exceljs';
+import { buildXlsx, readXlsx } from '@/lib/server/xlsx';
 import { db } from '@/lib/db';
 import type { MaquilaPieceInput } from '@/lib/types';
 
@@ -22,35 +21,10 @@ export async function GET(req: NextRequest) {
     orderBy: { name: 'asc' },
   });
 
-  // exceljs (no xlsx) para poder escribir la validación de datos de la lista Material
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Maquila';
-
-  /* Hoja 1: Piezas — el formato. La columna Material (E) trae lista desplegable
-     con los materiales del sistema; también se puede copiar/pegar de «Materiales». */
-  const ws = wb.addWorksheet('Piezas');
-  ws.columns = HEADERS.map((h, i) => ({ header: h, width: [28, 10, 11, 11, 26, 7, 9, 9, 9, 9, 30][i] }));
-  ws.getRow(1).font = { bold: true };
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5D46' } };
-  ws.getRow(1).font = { bold: true, color: { argb: 'FFF3ECDB' } };
-  ws.views = [{ state: 'frozen', ySplit: 1 }];
-
-  // Lista desplegable desde la hoja Materiales (filas 2..500 para dejar crecer el despiece)
+  // Lightweight fflate OOXML writer with native list data validation on Material (col E)
   const lastMatRow = Math.max(2, materials.length + 1);
-  for (let r = 2; r <= 500; r++) {
-    ws.getCell(`E${r}`).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: [`=Materiales!$A$2:$A$${lastMatRow}`],
-      showErrorMessage: true,
-      errorTitle: 'Material no válido',
-      error: 'Elige un material de la lista (viene de nuestro catálogo).',
-    };
-  }
 
-  /* Hoja 2: instrucciones */
-  const wsInstr = wb.addWorksheet('Instrucciones');
-  const instr = [
+  const instrRows = [
     ['FORMATO DE DESPIECE PARA MAQUILA'],
     [''],
     ['1. Llena la hoja «Piezas»: una fila por pieza (usa la cantidad para repetirlas).'],
@@ -63,29 +37,49 @@ export async function GET(req: NextRequest) {
     ['5. No cambies los nombres de las columnas ni muevas los encabezados.'],
     ['6. Nosotros calculamos las hojas necesarias por material y optimizamos el corte.'],
   ];
-  wsInstr.columns = [{ width: 95 }];
-  instr.forEach((row) => wsInstr.addRow(row));
-  wsInstr.getRow(1).font = { bold: true, size: 13 };
 
-  /* Hoja 3: catálogo de materiales válidos (fuente de la lista) */
-  const wsMats = wb.addWorksheet('Materiales');
-  wsMats.columns = [
-    { header: 'Material', width: 30 },
-    { header: 'Espesor', width: 10 },
-    { header: 'Hoja (mm)', width: 16 },
-    { header: 'Costo tablero', width: 14 },
-  ];
-  wsMats.getRow(1).font = { bold: true };
-  for (const m of materials) {
-    wsMats.addRow([
+  const matRows: (string | number | null)[][] = [
+    ['Material', 'Espesor', 'Hoja (mm)', 'Costo tablero'],
+    ...materials.map((m) => [
       m.name,
       m.thickness ?? '',
       m.sheetWidth && m.sheetLength ? `${m.sheetWidth}×${m.sheetLength}` : '',
       m.sheetCost ?? '',
-    ]);
-  }
+    ]),
+  ];
 
-  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const buf = buildXlsx([
+    {
+      name: 'Piezas',
+      rows: [[...HEADERS]],
+      widths: [28, 10, 11, 11, 26, 7, 9, 9, 9, 9, 30],
+      freezeHeader: true,
+      headerStyle: 'brand',
+      dataValidations: [
+        {
+          sqref: 'E2:E500',
+          formula1: `Materiales!$A$2:$A$${lastMatRow}`,
+          allowBlank: true,
+          errorTitle: 'Material no válido',
+          error: 'Elige un material de la lista (viene de nuestro catálogo).',
+        },
+      ],
+    },
+    {
+      name: 'Instrucciones',
+      rows: instrRows,
+      widths: [95],
+      headerStyle: 'default',
+    },
+    {
+      name: 'Materiales',
+      rows: matRows,
+      widths: [30, 10, 16, 14],
+      freezeHeader: true,
+      headerStyle: 'default',
+    },
+  ]);
+
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -147,12 +141,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Adjunta el archivo de Excel llenado' }, { status: 400 });
     }
 
-    const wb = XLSX.read(Buffer.from(await file.arrayBuffer()), { type: 'buffer' });
+    const wb = readXlsx(new Uint8Array(await file.arrayBuffer()));
     // Busca la hoja de piezas: la que tenga más encabezados reconocidos
     let best: { name: string; rows: unknown[][] } | null = null;
     let bestScore = -1;
-    for (const name of wb.SheetNames) {
-      const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, blankrows: false });
+    for (const name of wb.sheetNames) {
+      const rows = wb.sheets[name].rows.filter((r) => r.some((c) => c !== null && String(c).trim() !== ''));
       const headerRow = rows.find((r) => r && norm(r[0]) === 'nombre') ?? rows[0];
       if (!headerRow) continue;
       const score = headerRow.filter((h) => HEADER_MAP[norm(h)]).length;

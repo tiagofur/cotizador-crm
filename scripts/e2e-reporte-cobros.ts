@@ -3,7 +3,7 @@
    Datos temporales ZZ-E2E que se borran. Ejecutar contra una COPIA:
      DATABASE_URL=file:/tmp/copia.db bun scripts/e2e-reporte-cobros.ts */
 import { NextRequest } from 'next/server';
-import * as XLSX from 'xlsx';
+import { readXlsx } from '@/lib/server/xlsx';
 import { db } from '@/lib/db';
 import { createSession, hashPassword } from '@/lib/server/auth';
 import { POST as createQuotation } from '@/app/api/quotations/route';
@@ -123,9 +123,9 @@ async function main() {
     /* ---------- Excel ---------- */
     const x = await report('?from=2026-03-01&to=2026-04-30&format=xlsx');
     check(x.status === 200 && (x.res.headers.get('content-type') ?? '').includes('spreadsheetml'), 'el Excel se descarga (200, xlsx)');
-    const wb = XLSX.read(Buffer.from(await x.res.arrayBuffer()), { type: 'buffer' });
-    check(wb.SheetNames.join(',') === 'RESUMEN,MOVIMIENTOS', 'el Excel trae las hojas RESUMEN y MOVIMIENTOS', wb.SheetNames.join(','));
-    const mov = XLSX.utils.sheet_to_json<Json>(wb.Sheets.MOVIMIENTOS, { header: 1 }) as unknown[][];
+    const wb = readXlsx(new Uint8Array(await x.res.arrayBuffer()));
+    check(wb.sheetNames.join(',') === 'RESUMEN,MOVIMIENTOS', 'el Excel trae las hojas RESUMEN y MOVIMIENTOS', wb.sheetNames.join(','));
+    const mov = wb.sheets.MOVIMIENTOS.rows;
     check(mov.length === 1 + 5, 'MOVIMIENTOS: encabezado + 5 filas', String(mov.length));
     const sum = mov.slice(1).reduce((s, r) => s + (r[7] as number), 0);
     check(round(sum) === 1000.5, 'MOVIMIENTOS: las reversas van en negativo y la columna suma el neto (1,000.50)', String(round(sum)));

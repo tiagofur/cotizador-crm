@@ -160,5 +160,20 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-calendar.db bun scripts/e2e-calendar.ts
           rm -f /tmp/ci-calendar.db /tmp/ci-calendar.db-shm /tmp/ci-calendar.db-wal
 
+      - name: E2E de escritor/lector Excel (fflate)
+        run: |
+          rm -f /tmp/ci-xlsx.db /tmp/ci-xlsx.db-shm /tmp/ci-xlsx.db-wal
+          DATABASE_URL=file:/tmp/ci-xlsx.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-xlsx.db bun scripts/e2e-xlsx.ts
+          rm -f /tmp/ci-xlsx.db /tmp/ci-xlsx.db-shm /tmp/ci-xlsx.db-wal
+
+      - name: E2E de reportes ejecutivos
+        run: |
+          rm -f /tmp/ci-reports.db /tmp/ci-reports.db-shm /tmp/ci-reports.db-wal
+          DATABASE_URL=file:/tmp/ci-reports.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-reports.db bun scripts/e2e-reports.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-reports.db bun scripts/e2e-reports.ts
+          rm -f /tmp/ci-reports.db /tmp/ci-reports.db-shm /tmp/ci-reports.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

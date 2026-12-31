@@ -334,9 +334,23 @@ export default function ClientDetail({
               Seguimiento: <strong className="text-stone-700">{formatDate(client.nextFollowUpAt)}</strong>
             </span>
           )}
+          {client.ownerName && (
+            <span>
+              Responsable: <strong className="text-stone-700">{client.ownerName}</strong>
+            </span>
+          )}
           <span>
             {client.quotationsCount} cotizaci{client.quotationsCount === 1 ? 'ón' : 'ones'}
           </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-6 px-2 text-[11px] border-amber-200 text-amber-800 hover:bg-amber-50"
+            onClick={() => useAppStore.getState().openCreateTask({ clientId: client.id })}
+          >
+            + Nueva tarea
+          </Button>
         </div>
 
         <Separator />

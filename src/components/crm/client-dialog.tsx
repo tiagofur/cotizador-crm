@@ -49,6 +49,7 @@ interface FormState {
   address: string;
   notes: string;
   nextFollowUpAt: string; // yyyy-MM-dd o ''
+  ownerId: string;
 }
 
 const emptyForm: FormState = {
@@ -63,6 +64,7 @@ const emptyForm: FormState = {
   address: '',
   notes: '',
   nextFollowUpAt: '',
+  ownerId: 'none',
 };
 
 function toForm(c: ClientDTO): FormState {
@@ -78,16 +80,26 @@ function toForm(c: ClientDTO): FormState {
     address: c.address ?? '',
     notes: c.notes ?? '',
     nextFollowUpAt: toDateInput(c.nextFollowUpAt),
+    ownerId: c.ownerId ?? 'none',
   };
 }
 
 export default function ClientDialog({ open, onOpenChange, client, onSaved }: Props) {
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [people, setPeople] = useState<Array<{ id: string; name: string; role: string }>>([]);
   const [saving, setSaving] = useState(false);
   const isEdit = !!client;
 
   useEffect(() => {
-    if (open) setForm(client ? toForm(client) : emptyForm);
+    if (open) {
+      setForm(client ? toForm(client) : emptyForm);
+      fetch('/api/tasks/people', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.people)) setPeople(d.people);
+        })
+        .catch(() => {});
+    }
   }, [open, client]);
 
   const set = (k: keyof FormState) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -116,6 +128,7 @@ export default function ClientDialog({ open, onOpenChange, client, onSaved }: Pr
         // Fecha de seguimiento como instante absoluto (medianoche según el reloj del usuario):
         // mandar solo yyyy-MM-dd la guardaba en UTC y aparecía un día antes
         nextFollowUpAt: dateInputToIso(form.nextFollowUpAt),
+        ownerId: form.ownerId !== 'none' ? form.ownerId : null,
       };
       const res = await fetch(isEdit ? `/api/clients/${client!.id}` : '/api/clients', {
         method: isEdit ? 'PATCH' : 'POST',
@@ -178,6 +191,26 @@ export default function ClientDialog({ open, onOpenChange, client, onSaved }: Pr
                   ))}
                 </SelectContent>
               </Select>
+              {people.length > 0 && (
+                <div className="grid gap-1.5 pt-2">
+                  <Label htmlFor="cl-owner" className="text-xs text-stone-600">
+                    Responsable
+                  </Label>
+                  <Select value={form.ownerId} onValueChange={set('ownerId')}>
+                    <SelectTrigger id="cl-owner" className="border-stone-200" aria-label="Responsable del cliente">
+                      <SelectValue placeholder="Sin asignar" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sin asignar</SelectItem>
+                      {people.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               {form.kind === 'DISTRIBUIDOR' && (
                 <p className="text-[11px] text-stone-500">
                   Al guardar pasa a la pestaña Distribuidores (conserva su historial).

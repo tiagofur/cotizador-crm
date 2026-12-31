@@ -14,6 +14,19 @@ import {
 interface NavAlerts {
   overduePaymentsCount: number;
   openCasesCount: number;
+  urgentTasksCount?: number;
+}
+
+export interface TaskModalState {
+  mode: 'create' | 'edit';
+  taskId?: string;
+  defaults?: {
+    title?: string;
+    clientId?: string | null;
+    quotationId?: string | null;
+    type?: string;
+    dueDate?: string | null;
+  };
 }
 
 interface AppState {
@@ -36,9 +49,16 @@ interface AppState {
   setOpenQuotationId: (id: string | null) => void;
   openClientId: string | null;
   setOpenClientId: (id: string | null) => void;
-  /** Contadores operativos para los badges del menú (Cobros y Posventa) */
+  /** Contadores operativos para los badges del menú (Cobros, Posventa y Tareas) */
   navAlerts: NavAlerts;
   setNavAlerts: (alerts: NavAlerts) => void;
+  /** Diálogo global de tareas accesible desde cualquier pestaña */
+  taskModal: TaskModalState | null;
+  openCreateTask: (defaults?: TaskModalState['defaults']) => void;
+  openTaskDetail: (taskId: string) => void;
+  closeTaskModal: () => void;
+  tasksVersion: number;
+  bumpTasksVersion: () => void;
   clients: ClientDTO[];
   loadingCatalog: boolean;
   loadingQuotations: boolean;
@@ -68,8 +88,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   setOpenQuotationId: (id) => set({ openQuotationId: id }),
   openClientId: null,
   setOpenClientId: (id) => set({ openClientId: id }),
-  navAlerts: { overduePaymentsCount: 0, openCasesCount: 0 },
+  navAlerts: { overduePaymentsCount: 0, openCasesCount: 0, urgentTasksCount: 0 },
   setNavAlerts: (navAlerts) => set({ navAlerts }),
+  taskModal: null,
+  openCreateTask: (defaults) => set({ taskModal: { mode: 'create', defaults } }),
+  openTaskDetail: (taskId) => set({ taskModal: { mode: 'edit', taskId } }),
+  closeTaskModal: () => set({ taskModal: null }),
+  tasksVersion: 0,
+  bumpTasksVersion: () => set((s) => ({ tasksVersion: s.tasksVersion + 1 })),
   clients: [],
   loadingCatalog: false,
   loadingQuotations: false,

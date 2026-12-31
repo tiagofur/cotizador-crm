@@ -130,6 +130,8 @@ export interface ClientDTO {
   discountPercent: number | null;
   lastContactAt: string | null;
   nextFollowUpAt: string | null;
+  ownerId?: string | null;
+  ownerName?: string | null;
   quotationsCount: number;
   interactionsCount: number;
   lastInteraction: Pick<InteractionDTO, 'type' | 'subject' | 'occurredAt'> | null;
@@ -158,6 +160,7 @@ export interface ClientInput {
   city?: string | null;
   notes?: string | null;
   nextFollowUpAt?: string | null;
+  ownerId?: string | null;
   /** Descuento % propio (0-100); null/undefined = usar el base */
   discountPercent?: number | null;
 }

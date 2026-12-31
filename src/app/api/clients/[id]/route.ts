@@ -67,6 +67,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     if (body.lastContactAt !== undefined) data.lastContactAt = parseDateInput(body.lastContactAt, 'patch');
     if (body.nextFollowUpAt !== undefined) data.nextFollowUpAt = parseDateInput(body.nextFollowUpAt, 'patch');
+    if (body.ownerId !== undefined) {
+      const raw = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
+      if (!raw) {
+        data.ownerId = null;
+      } else {
+        const owner = await db.user.findFirst({
+          where: { id: raw, active: true, role: { in: ['ADMIN', 'TIENDA'] } },
+          select: { id: true },
+        });
+        if (!owner) {
+          return NextResponse.json({ error: 'Responsable inválido' }, { status: 400 });
+        }
+        data.ownerId = owner.id;
+      }
+    }
 
     const client = await db.client.update({ where: { id }, data, include: clientInclude });
     return NextResponse.json(serializeClient(client));

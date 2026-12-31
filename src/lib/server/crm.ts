@@ -9,11 +9,13 @@ const CLIENT_KINDS_SET = new Set<string>(['CARPINTERO', 'DISTRIBUIDOR', 'FABRICA
 const INTERACTION_TYPES_SET = new Set<string>(['LLAMADA', 'WHATSAPP', 'EMAIL', 'VISITA', 'COTIZACION', 'NOTA']);
 
 export const clientInclude = {
+  owner: { select: { id: true, name: true } },
   interactions: { orderBy: { occurredAt: 'desc' as const }, take: 1 },
   _count: { select: { quotations: true, interactions: true } },
 };
 
 type ClientWithRels = Client & {
+  owner?: { id: string; name: string } | null;
   interactions: Interaction[];
   _count: { quotations: number; interactions: number };
 };
@@ -34,6 +36,8 @@ export function serializeClient(c: ClientWithRels): ClientDTO {
     discountPercent: c.discountPercent,
     lastContactAt: c.lastContactAt ? c.lastContactAt.toISOString() : null,
     nextFollowUpAt: c.nextFollowUpAt ? c.nextFollowUpAt.toISOString() : null,
+    ownerId: c.ownerId ?? null,
+    ownerName: c.owner?.name ?? null,
     quotationsCount: c._count.quotations,
     interactionsCount: c._count.interactions,
     lastInteraction: last
@@ -65,7 +69,7 @@ export function parseInteractionType(v: unknown): InteractionType | null {
  *  interacciones). Se usa al editar o borrar interacciones y al borrar el documento que las originó. */
 export async function syncLastContact(clientId: string): Promise<void> {
   const last = await db.interaction.findFirst({
-    where: { clientId },
+    where: { clientId, countsAsContact: true },
     orderBy: { occurredAt: 'desc' },
     select: { occurredAt: true },
   });

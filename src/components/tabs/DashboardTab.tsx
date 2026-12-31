@@ -19,6 +19,7 @@ import { formatDate, money, num } from '@/lib/format';
 import { billableTotal } from '@/lib/payments';
 import { followUpStatus } from '@/lib/crm';
 import { listExpiringQuotes } from '@/lib/quote-expiry';
+import type { TaskDTO, TaskSummaryDTO } from '@/lib/tasks';
 import { useSession } from '@/lib/use-session';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -206,6 +207,33 @@ export default function DashboardTab({ onNavigate }: TabProps) {
   const { user } = useSession();
   const canSeeFurniture = user?.role === 'ADMIN';
   const isAdmin = canSeeFurniture;
+  const openCreateTask = useAppStore((s) => s.openCreateTask);
+  const openTaskDetail = useAppStore((s) => s.openTaskDetail);
+  const tasksVersion = useAppStore((s) => s.tasksVersion);
+  const [myTasks, setMyTasks] = useState<TaskDTO[]>([]);
+  const [taskSummary, setTaskSummary] = useState<TaskSummaryDTO | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetch('/api/tasks?view=todas', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+      fetch('/api/tasks/summary?scope=mine', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([tData, sData]) => {
+        if (cancelled) return;
+        if (Array.isArray(tData?.tasks)) {
+          const open = (tData.tasks as TaskDTO[]).filter(
+            (t) => t.status === 'PENDIENTE' || t.status === 'EN_PROGRESO'
+          );
+          setMyTasks(open.slice(0, 5));
+        }
+        if (sData && typeof sData.overdue === 'number') setTaskSummary(sData as TaskSummaryDTO);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tasksVersion]);
 
   const pendingFollowUps = useMemo(
     () =>
@@ -588,6 +616,76 @@ export default function DashboardTab({ onNavigate }: TabProps) {
                           </span>
                         </div>
                         <p className="truncate text-stone-500 mt-0.5">{d.clientName}</p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CheckCircle2 className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                  Mis tareas
+                </CardTitle>
+                <div className="flex items-center gap-1.5">
+                  {taskSummary && taskSummary.overdue > 0 && (
+                    <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 text-[10px]">
+                      {taskSummary.overdue} vencida{taskSummary.overdue === 1 ? '' : 's'}
+                    </Badge>
+                  )}
+                  {taskSummary && taskSummary.today > 0 && (
+                    <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px]">
+                      {taskSummary.today} hoy
+                    </Badge>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-amber-700"
+                    onClick={() => openCreateTask()}
+                  >
+                    + Nueva
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-stone-600"
+                    onClick={() => onNavigate?.('tareas')}
+                  >
+                    Ver todas
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {myTasks.length === 0 ? (
+                <p className="text-xs text-stone-500">Sin tareas pendientes.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {myTasks.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => openTaskDetail(t.id)}
+                        className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-left text-xs transition-colors hover:bg-stone-50"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-stone-900 truncate">{t.title}</span>
+                          <span className="shrink-0 text-[11px] text-stone-500">
+                            {t.dueDate ?? 'Sin fecha'}
+                          </span>
+                        </div>
+                        {(t.client || t.quotation) && (
+                          <p className="truncate text-stone-500 mt-0.5">
+                            {t.client?.company || t.client?.name || t.quotation?.orderCode || t.quotation?.folio}
+                          </p>
+                        )}
                       </button>
                     </li>
                   ))}

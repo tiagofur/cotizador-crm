@@ -53,11 +53,13 @@ export default function PaymentsPanel({
   quotationId,
   total,
   cancelled,
+  onChanged,
 }: {
   quotationId: string;
   /** Total vigente del pedido: al editarlo (revisión) el saldo se vuelve a pedir */
   total: number;
   cancelled: boolean;
+  onChanged?: () => void;
 }) {
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -121,6 +123,7 @@ export default function PaymentsPanel({
       setNote('');
       setIdempotencyKey(newKey());
       await load();
+      onChanged?.();
     } catch {
       toast.error('No se pudo registrar el cobro');
     } finally {
@@ -150,6 +153,7 @@ export default function PaymentsPanel({
       setReverseTarget(null);
       setReason('');
       await load();
+      onChanged?.();
     } catch {
       toast.error('No se pudo revertir el cobro');
     } finally {

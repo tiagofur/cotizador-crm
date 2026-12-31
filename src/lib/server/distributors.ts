@@ -184,12 +184,13 @@ const finishLabel = (names: Map<string, string>, id: string) => names.get(id) ??
 export async function getDistributorCatalog(distributorId: string): Promise<DistributorCatalogDTO | null> {
   const distributor = await getDistributor(distributorId);
   if (!distributor) return null;
-  const [settings, furniture, finishes, countertops] = await Promise.all([
+  const [settings, furniture, finishes, countertops, lines] = await Promise.all([
     getSettings(),
     // Solo muebles vigentes: los retirados desaparecen del portal y del editor en vivo
     db.furniture.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
     activeFinishes(),
     db.material.findMany({ where: { type: 'CUBIERTA', active: true }, orderBy: { name: 'asc' } }),
+    db.furnitureLine.findMany({ where: { active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
   ]);
 
   // Una pasada del motor por acabado con todos los muebles: precio de lista por unidad.
@@ -209,6 +210,7 @@ export async function getDistributorCatalog(distributorId: string): Promise<Dist
   }
 
   return {
+    companyName: settings.companyName,
     distributor: {
       id: distributor.id,
       name: distributor.name,
@@ -218,11 +220,13 @@ export async function getDistributorCatalog(distributorId: string): Promise<Dist
       address: distributor.address,
       discount: distributorDiscount(distributor, settings.distributorDiscount),
     },
+    lines: lines.map((l) => ({ id: l.id, name: l.name })),
     furniture: furniture.map((f) => ({
       id: f.id,
       code: f.code,
       name: f.name,
       category: f.category,
+      lineId: f.lineId,
       width: f.width,
       height: f.height,
       depth: f.depth,

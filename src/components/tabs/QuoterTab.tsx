@@ -9,15 +9,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TabProps } from '@/app/page';
-import {
-  useAppStore,
-  settingsLike,
-  profileOf,
-  activeProfiles,
-  toFurnitureLike,
-  priceOf,
-  computeQuoteTotals,
-} from '@/lib/store';
+import { useAppStore, settingsLike, profileOf, activeProfiles, toFurnitureLike, priceOf, computeQuoteTotals } from '@/lib/store';
+import { useSession } from '@/lib/use-session';
+import { loadDraft, saveDraft, clearDraft } from '@/lib/draft-storage';
+import ClientCombobox from '@/components/crm/client-combobox';
 import type { Finish, FurnitureDTO, QuotationInput, ClientDTO } from '@/lib/types';
 import { frozenQuotePrices } from '@/lib/pricing';
 import { money, num, formatDate } from '@/lib/format';
@@ -55,6 +50,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
+import { ALL, LineChips, useLineCategoryFilter } from '@/components/furniture/furniture-filters';
 
 /** Normaliza texto para búsqueda (minúsculas y sin acentos) */
 function norm(s: string): string {
@@ -69,13 +65,32 @@ interface CartLine {
   qty: number;
 }
 
+const QUOTER_DRAFT_KEY = 'nahu:draft:quoter:v1';
+
+interface QuoterDraft {
+  cart: CartLine[];
+  finish: Finish;
+  countertopId: string;
+  overrideStr: string;
+  title: string;
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  notes: string;
+  applyDistributor: boolean;
+  includesInstallation?: boolean;
+}
+
 export default function QuoterTab({ onNavigate }: TabProps) {
   const catalog = useAppStore((s) => s.catalog);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
+  const { user } = useSession();
+  const isAdmin = user?.role === 'ADMIN';
+  const [draftRestored, setDraftRestored] = useState(false);
 
   /* ----- filtros del catálogo ----- */
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<string>('all');
 
   /* ----- carrito ----- */
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -91,6 +106,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   const [factorStr, setFactorStr] = useState('');
   const [laborStr, setLaborStr] = useState('');
   const [applyDistributor, setApplyDistributor] = useState(false);
+  const [includesInstallation, setIncludesInstallation] = useState(false);
   /** Al editar: conservar los precios guardados (default) o recotizar con el catálogo de hoy */
   const [pricingMode, setPricingMode] = useState<'keep' | 'current'>('keep');
 
@@ -184,6 +200,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     setFactorStr(String(eq.factorSnapshot));
     setLaborStr(String(eq.laborSnapshot));
     setApplyDistributor(eq.applyDistributor);
+    setIncludesInstallation(!!eq.includesInstallation);
     setPricingMode('keep');
     const lines: CartLine[] = [];
     let dropped = 0;
@@ -205,20 +222,18 @@ export default function QuoterTab({ onNavigate }: TabProps) {
      cotización vieja con un mueble retirado se sigue editando con su despiece. */
   const activeFurniture = useMemo(() => (catalog?.furniture ?? []).filter((f) => f.active), [catalog]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const f of activeFurniture) set.add(f.category);
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [activeFurniture]);
+  const { lineId, setLineId, category, setCategory, categories, counts, matches, reset } =
+    useLineCategoryFilter(activeFurniture);
+  const visibleLines = useMemo(() => (catalog?.lines ?? []).filter((l) => l.active), [catalog]);
 
   const filtered = useMemo(() => {
     const q = norm(search.trim());
     return activeFurniture.filter((f) => {
-      if (category !== 'all' && f.category !== category) return false;
+      if (!matches(f)) return false;
       if (!q) return true;
       return norm(f.code).includes(q) || norm(f.name).includes(q);
     });
-  }, [activeFurniture, search, category]);
+  }, [activeFurniture, search, matches]);
 
   const countertopOptions = useMemo(
     () =>
@@ -330,7 +345,78 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   function removeFromCart(id: string) {
     setCart((prev) => prev.filter((c) => c.furnitureId !== id));
   }
+  /* ----- borrador automático en localStorage (solo cuando no se edita un documento existente) ----- */
+  const draftLoadedRef = useRef(false);
+  useEffect(() => {
+    if (draftLoadedRef.current || editingQuotation) return;
+    draftLoadedRef.current = true;
+    const d = loadDraft<QuoterDraft>(QUOTER_DRAFT_KEY);
+    if (!d) return;
+    const hasContent =
+      (Array.isArray(d.cart) && d.cart.length > 0) ||
+      !!d.title?.trim() ||
+      !!d.clientName?.trim() ||
+      !!d.notes?.trim();
+    if (!hasContent) return;
+    setCart(d.cart ?? []);
+    if (d.finish) setFinish(d.finish);
+    if (d.countertopId) setCountertopId(d.countertopId);
+    if (d.overrideStr) setOverrideStr(d.overrideStr);
+    if (d.title) setTitle(d.title);
+    if (d.clientId) setClientId(d.clientId);
+    if (d.clientName) setClientName(d.clientName);
+    if (d.clientPhone) setClientPhone(d.clientPhone);
+    if (d.clientEmail) setClientEmail(d.clientEmail);
+    if (d.notes) setNotes(d.notes);
+    if (typeof d.applyDistributor === 'boolean') setApplyDistributor(d.applyDistributor);
+    if (typeof d.includesInstallation === 'boolean') setIncludesInstallation(d.includesInstallation);
+    setDraftRestored(true);
+  }, [editingQuotation]);
+
+  useEffect(() => {
+    if (!draftLoadedRef.current || editingQuotation) return;
+    const hasContent =
+      cart.length > 0 ||
+      title.trim().length > 0 ||
+      clientName.trim().length > 0 ||
+      notes.trim().length > 0;
+    if (!hasContent) {
+      clearDraft(QUOTER_DRAFT_KEY);
+      return;
+    }
+    saveDraft<QuoterDraft>(QUOTER_DRAFT_KEY, {
+      cart,
+      finish,
+      countertopId,
+      overrideStr,
+      title,
+      clientId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      notes,
+      applyDistributor,
+      includesInstallation,
+    });
+  }, [
+    editingQuotation,
+    cart,
+    finish,
+    countertopId,
+    overrideStr,
+    title,
+    clientId,
+    clientName,
+    clientPhone,
+    clientEmail,
+    notes,
+    applyDistributor,
+    includesInstallation,
+  ]);
+
   function resetForm() {
+    clearDraft(QUOTER_DRAFT_KEY);
+    setDraftRestored(false);
     setEditingQuotation(null);
     hydratedIdRef.current = null;
     setTitle('');
@@ -343,6 +429,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
     setCountertopId('none');
     setOverrideStr('');
     setApplyDistributor(false);
+    setIncludesInstallation(false);
     setExtraOpen(false);
     setPricingMode('keep');
   }
@@ -368,6 +455,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
             ? parsedOverride
             : null,
         applyDistributor,
+        includesInstallation: selectedClient?.kind === 'DISTRIBUIDOR' ? false : includesInstallation,
         distributorDiscount: applyDistributor ? effectiveDiscount : undefined,
         factor:
           Number.isFinite(parsedFactor) && parsedFactor > 0 ? parsedFactor : undefined,
@@ -414,9 +502,17 @@ export default function QuoterTab({ onNavigate }: TabProps) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_400px] items-start">
+    <div className="grid gap-6 lg:gap-y-0 lg:gap-x-6 lg:grid-cols-[1fr_400px] lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:flex-1 lg:min-h-0 items-start">
+      {draftRestored && !editingQuotation && (
+        <div className="lg:col-span-2 lg:mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span>Borrador recuperado automáticamente de tu última sesión.</span>
+          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={resetForm}>
+            Descartar borrador
+          </Button>
+        </div>
+      )}
       {editingQuotation && editingQuotation.kind !== 'MAQUILA' && (
-        <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+        <div className="lg:col-span-2 lg:mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
           <p className="text-sm text-amber-900">
             Editando{' '}
             <strong>
@@ -457,7 +553,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
         </div>
       )}
       {/* ================= Columna izquierda: selector de muebles ================= */}
-      <Card className="lg:max-h-[calc(100vh-12rem)]">
+      <Card className="lg:row-start-3 lg:col-start-1 lg:h-full lg:min-h-0">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -497,7 +593,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 <SelectValue placeholder="Categoría" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas las categorías</SelectItem>
+                <SelectItem value={ALL}>Todas las categorías</SelectItem>
                 {categories.map((c) => (
                   <SelectItem key={c} value={c}>
                     {c}
@@ -506,6 +602,13 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               </SelectContent>
             </Select>
           </div>
+          <LineChips
+            lines={visibleLines}
+            lineId={lineId}
+            onChange={setLineId}
+            counts={counts}
+            total={activeFurniture.length}
+          />
         </CardHeader>
 
         <CardContent className="pt-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
@@ -525,7 +628,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                   size="sm"
                   onClick={() => {
                     setSearch('');
-                    setCategory('all');
+                    reset();
                   }}
                 >
                   Limpiar filtros
@@ -622,18 +725,18 @@ export default function QuoterTab({ onNavigate }: TabProps) {
       </Card>
 
       {/* ================= Columna derecha: panel de cotización ================= */}
-      <Card className="lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto">
-        <CardHeader className="pb-3">
+      <Card className="flex flex-col lg:row-start-3 lg:col-start-2 lg:h-full lg:min-h-0">
+        <CardHeader className="pb-3 shrink-0">
           <CardTitle className="text-base flex items-center gap-2">
             <Calculator className="w-4 h-4 text-amber-600" aria-hidden />
-            Nueva cotización
+            {editingQuotation ? 'Editar cotización' : 'Nueva cotización'}
           </CardTitle>
           <CardDescription className="text-xs">
             Los totales se recalculan en vivo
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-5">
+        <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-5 pb-4">
           {/* Cliente */}
           <section className="space-y-2" aria-label="Datos del cliente">
             <div className="space-y-1.5">
@@ -644,7 +747,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 id="quote-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ej. Cocina Depto Roma — isla + entrepaños"
+                placeholder="Ej. Clóset recámara principal / Cocina Depto Roma"
                 className="h-9 border-stone-200"
               />
             </div>
@@ -652,25 +755,16 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               <Label htmlFor="client-registered" className="text-xs text-stone-600">
                 Cliente del CRM
               </Label>
-              <Select value={clientId} onValueChange={setClientId}>
-                <SelectTrigger
-                  id="client-registered"
-                  size="sm"
-                  className="w-full bg-white border-stone-200"
-                  aria-label="Seleccionar cliente registrado"
-                >
-                  <SelectValue placeholder="Cliente ocasional (sin registro)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Cliente ocasional (sin registro)</SelectItem>
-                  {clients.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                      {c.kind === 'DISTRIBUIDOR' && <span className="text-violet-600"> · distribuidor</span>}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ClientCombobox
+                id="client-registered"
+                clients={clients}
+                value={clientId}
+                onChange={setClientId}
+                emptyValue="none"
+                emptyLabel="Cliente ocasional (sin registro)"
+                allowCreate
+                ariaLabel="Seleccionar cliente registrado"
+              />
               {selectedClient && (selectedClient.phone || selectedClient.email) && (
                 <p className="text-[11px] text-stone-500">
                   Contacto: {[selectedClient.phone, selectedClient.email].filter(Boolean).join(' · ')}
@@ -815,7 +909,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 <SelectItem value="none">SIN CUBIERTA</SelectItem>
                 {countertopOptions.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
-                    {m.name} — {money(m.costPerMl || 0)}/ML
+                    {m.name} — {money((m.costPerMl || 0) * (settings?.countertopFactor ?? 4))}/ML
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -868,38 +962,40 @@ export default function QuoterTab({ onNavigate }: TabProps) {
 
           {/* Ajustes de precios */}
           <section className="space-y-3" aria-label="Ajustes de precios">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="factor-input" className="text-xs text-stone-600">
-                  Factor de venta
-                </Label>
-                <Input
-                  id="factor-input"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step={0.1}
-                  value={factorStr}
-                  onChange={(e) => setFactorStr(e.target.value)}
-                  className="h-9 border-stone-200"
-                />
+            {isAdmin && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="factor-input" className="text-xs text-stone-600">
+                    Factor de venta
+                  </Label>
+                  <Input
+                    id="factor-input"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={0.1}
+                    value={factorStr}
+                    onChange={(e) => setFactorStr(e.target.value)}
+                    className="h-9 border-stone-200"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="labor-input" className="text-xs text-stone-600">
+                    Mano de obra / unidad
+                  </Label>
+                  <Input
+                    id="labor-input"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={0.01}
+                    value={laborStr}
+                    onChange={(e) => setLaborStr(e.target.value)}
+                    className="h-9 border-stone-200"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="labor-input" className="text-xs text-stone-600">
-                  Mano de obra / unidad
-                </Label>
-                <Input
-                  id="labor-input"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step={0.01}
-                  value={laborStr}
-                  onChange={(e) => setLaborStr(e.target.value)}
-                  className="h-9 border-stone-200"
-                />
-              </div>
-            </div>
+            )}
             <div className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2.5">
               <div className="min-w-0">
                 <Label htmlFor="dist-switch" className="text-sm font-medium cursor-pointer">
@@ -915,6 +1011,30 @@ export default function QuoterTab({ onNavigate }: TabProps) {
                 className="data-[state=checked]:bg-brand-600"
               />
             </div>
+
+            {selectedClient?.kind === 'DISTRIBUIDOR' ? (
+              <p className="rounded-lg border border-violet-200 bg-violet-50/70 px-3 py-2 text-[11px] text-violet-800">
+                Venta a distribuidor: la instalación corre por cuenta del distribuidor.
+              </p>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2.5">
+                <div className="min-w-0">
+                  <Label htmlFor="inst-switch" className="text-sm font-medium cursor-pointer">
+                    Incluye instalación
+                  </Label>
+                  <p className="text-[11px] text-stone-500">
+                    Se podrá agendar en el Calendario al generar el pedido
+                  </p>
+                </div>
+                <Switch
+                  id="inst-switch"
+                  checked={includesInstallation}
+                  onCheckedChange={setIncludesInstallation}
+                  aria-label="Incluye instalación de fábrica"
+                  className="data-[state=checked]:bg-violet-600"
+                />
+              </div>
+            )}
           </section>
 
           <Separator />
@@ -1023,18 +1143,22 @@ export default function QuoterTab({ onNavigate }: TabProps) {
 
           {/* Totales en vivo */}
           <section className="space-y-1" aria-label="Totales de la cotización" aria-live="polite">
-            <div className="flex justify-between text-sm py-1">
-              <span className="text-stone-500">Costo directo</span>
-              <span className="tabular-nums">{money(totals.furnitureCost)}</span>
-            </div>
+            {isAdmin && (
+              <div className="flex justify-between text-sm py-1">
+                <span className="text-stone-500">Costo directo</span>
+                <span className="tabular-nums">{money(totals.furnitureCost)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm py-1">
               <span className="text-stone-500">Unidades</span>
               <span className="tabular-nums">{num(totals.totalUnits, 0)}</span>
             </div>
-            <div className="flex justify-between text-sm py-1">
-              <span className="text-stone-500">Mano de obra</span>
-              <span className="tabular-nums">{money(totals.laborTotal)}</span>
-            </div>
+            {isAdmin && (
+              <div className="flex justify-between text-sm py-1">
+                <span className="text-stone-500">Mano de obra</span>
+                <span className="tabular-nums">{money(totals.laborTotal)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm font-bold text-stone-900 py-1">
               <span>Venta de muebles</span>
               <span className="tabular-nums">{money(totals.furnitureSale)}</span>
@@ -1044,7 +1168,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               <div className="flex justify-between text-sm py-1">
                 <span className="text-stone-500 truncate mr-2" title={countertop.name}>
                   Cubierta {countertop.name} · {num(totals.countertopMlBillable)} m ×{' '}
-                  {money(totals.countertopMlBillable > 0 ? totals.countertopCost / totals.countertopMlBillable : countertop.costPerMl || 0)}
+                  {money(totals.countertopMlBillable > 0 ? totals.countertopSale / totals.countertopMlBillable : (countertop.costPerMl || 0) * (settings?.countertopFactor ?? 4))}
                 </span>
                 <span className="tabular-nums shrink-0 font-semibold">
                   {money(totals.countertopSale)}
@@ -1060,12 +1184,6 @@ export default function QuoterTab({ onNavigate }: TabProps) {
             <div className="flex justify-between text-sm py-1">
               <span className="text-stone-500">IVA ({pctLabel(ivaPct)})</span>
               <span className="tabular-nums">{money(totals.ivaAmount)}</span>
-            </div>
-            <div className="flex justify-between items-baseline py-1.5">
-              <span className="text-sm font-bold text-stone-900">TOTAL (CON IVA)</span>
-              <span className="text-xl font-bold text-amber-700 tabular-nums">
-                {money(totals.totalWithIva)}
-              </span>
             </div>
 
             {applyDistributor && (
@@ -1089,13 +1207,23 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               </div>
             )}
           </section>
+        </CardContent>
 
-          {/* Guardar */}
+        {/* Footer fijo con total y botón Guardar siempre visibles */}
+        <div className="shrink-0 sticky bottom-0 border-t border-stone-200 bg-white/95 backdrop-blur px-6 py-3 rounded-b-xl space-y-2">
+          <div className="flex justify-between items-baseline">
+            <span className="text-xs font-bold text-stone-700 uppercase tracking-wide">
+              {applyDistributor ? 'Total distribuidor' : 'TOTAL (CON IVA)'}
+            </span>
+            <span className={cn('text-xl font-bold tabular-nums', applyDistributor ? 'text-emerald-700' : 'text-amber-700')}>
+              {money(applyDistributor ? totals.distributorTotal : totals.totalWithIva)}
+            </span>
+          </div>
           <Button
             onClick={handleSave}
             disabled={!canSave}
             aria-label="Guardar cotización"
-            className="w-full h-11 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white"
+            className="w-full h-10 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white"
           >
             {saving ? (
               <>
@@ -1114,7 +1242,7 @@ export default function QuoterTab({ onNavigate }: TabProps) {
               Escribe el nombre del cliente para habilitar el guardado
             </p>
           )}
-        </CardContent>
+        </div>
       </Card>
     </div>
   );

@@ -9,7 +9,7 @@ import { todayDay } from '@/lib/payments';
 
 export const WARRANTY_KINDS = ['COCINA', 'MAQUILA'] as const;
 export type WarrantyKind = (typeof WARRANTY_KINDS)[number];
-export const WARRANTY_KIND_LABELS: Record<WarrantyKind, string> = { COCINA: 'Cocinas', MAQUILA: 'Maquila' };
+export const WARRANTY_KIND_LABELS: Record<WarrantyKind, string> = { COCINA: 'Muebles', MAQUILA: 'Maquila' };
 
 export const START_EVENTS = ['ENTREGA', 'OTRO'] as const;
 export type StartEvent = (typeof START_EVENTS)[number];

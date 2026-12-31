@@ -67,7 +67,12 @@ export default function ChangePasswordDialog({ open, forced, onDone, onClose }: 
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !forced && onClose?.()}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent
+        className="sm:max-w-sm"
+        showCloseButton={!forced}
+        onEscapeKeyDown={(e) => forced && e.preventDefault()}
+        onPointerDownOutside={(e) => forced && e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <KeyRound className="w-4 h-4 text-amber-600" aria-hidden />

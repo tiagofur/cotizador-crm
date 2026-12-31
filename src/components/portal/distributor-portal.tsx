@@ -24,7 +24,7 @@ interface EditingTarget {
 
 export default function DistributorPortal() {
   const router = useRouter();
-  const { user, refresh } = useSession();
+  const { user, loading, refresh } = useSession();
   const [view, setView] = useState<View>('proyectos');
   const [catalog, setCatalog] = useState<DistributorCatalogDTO | null>(null);
   const [projects, setProjects] = useState<DistributorProjectDTO[] | null>(null);
@@ -91,9 +91,10 @@ export default function DistributorPortal() {
   }, []);
 
   useEffect(() => {
-    // Con el cerrojo activo no se carga nada: todas las rutas responden CHANGE_PASSWORD
-    if (!locked) void loadAll();
-  }, [locked, loadAll]);
+    // Con el cerrojo activo o antes de conocer la sesión no se carga nada: todas las rutas responden CHANGE_PASSWORD
+    if (loading || !user || locked) return;
+    void loadAll();
+  }, [loading, user, locked, loadAll]);
 
   const logout = async () => {
     try {
@@ -104,6 +105,14 @@ export default function DistributorPortal() {
     }
     router.replace('/login');
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50">
+        <Loader2 className="w-6 h-6 animate-spin text-stone-400" aria-label="Cargando" />
+      </div>
+    );
+  }
 
   if (!user) {
     // Sin sesión page.tsx ya manda a /login; no se muestra nada mientras tanto
@@ -145,7 +154,7 @@ export default function DistributorPortal() {
                 {catalog?.distributor.company || catalog?.distributor.name || 'Portal de distribuidores'}
               </h1>
               <p className="text-[11px] sm:text-xs text-stone-500 leading-tight hidden sm:block">
-                Cotiza cocinas Nahú con tu precio y da seguimiento a tus proyectos
+                Cotiza muebles con tu precio y da seguimiento a tus proyectos
               </p>
             </div>
             <div className="ml-auto flex items-center gap-2 text-xs text-stone-500">
@@ -154,8 +163,9 @@ export default function DistributorPortal() {
                   Tu precio: <span className="font-semibold">−{Math.round(catalog.distributor.discount * 100)}%</span> sobre lista
                 </span>
               )}
-              <Button variant="ghost" size="icon" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión" className="h-8 w-8 text-stone-500 hover:text-stone-800">
+              <Button variant="ghost" size="sm" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión" className="h-8 gap-1.5 text-stone-500 hover:text-stone-800">
                 <LogOut className="w-4 h-4" />
+                <span className="hidden sm:inline text-xs font-medium">Salir</span>
               </Button>
             </div>
           </div>
@@ -245,6 +255,7 @@ export default function DistributorPortal() {
           <AccountView
             name={user.name}
             company={catalog.distributor.company}
+            companyName={catalog.companyName}
             discount={catalog.distributor.discount}
             deliveryDays={catalog.deliveryDays}
             onChangePassword={() => setAccountOpen(true)}
@@ -255,8 +266,8 @@ export default function DistributorPortal() {
 
       <footer className="mt-auto bg-white border-t border-stone-200">
         <div className="max-w-7xl mx-auto px-4 py-3 text-xs text-stone-500 flex flex-col sm:flex-row justify-between gap-1">
-          <span>Cocinas fabricadas por Nahú Cocinas · Precios en MXN · IVA {catalog ? Math.round(catalog.ivaRate * 100) : 16}%</span>
-          <span>Entrega estimada de cocinas: {catalog?.deliveryDays ?? 30} días desde la venta</span>
+          <span>Fabricado por {catalog?.companyName || 'la fábrica'} · Precios en MXN · IVA {catalog ? Math.round(catalog.ivaRate * 100) : 16}%</span>
+          <span>Entrega estimada de muebles: {catalog?.deliveryDays ?? 30} días desde la venta</span>
         </div>
       </footer>
 
@@ -268,6 +279,7 @@ export default function DistributorPortal() {
 function AccountView({
   name,
   company,
+  companyName,
   discount,
   deliveryDays,
   onChangePassword,
@@ -275,6 +287,7 @@ function AccountView({
 }: {
   name: string;
   company: string | null;
+  companyName: string;
   discount: number;
   deliveryDays: number;
   onChangePassword: () => void;
@@ -287,13 +300,13 @@ function AccountView({
           <UserCog className="w-6 h-6" />
         </div>
         <h2 className="text-lg font-bold text-stone-900">{name}</h2>
-        <p className="text-sm text-stone-500">{company || 'Distribuidor de Nahú Cocinas'}</p>
+        <p className="text-sm text-stone-500">{company || `Distribuidor de ${companyName || 'la fábrica'}`}</p>
       </div>
       <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
         Tu precio de compra: <strong>−{Math.round(discount * 100)}%</strong> sobre el precio de lista. El precio a tu cliente lo defines proyecto por proyecto.
       </div>
       <div className="rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-600">
-        La fábrica entrega tu cocina en <strong>{deliveryDays} días</strong> estimados desde que aprueba tu venta. Después la entregas e instalas tú a tu cliente.
+        La fábrica entrega tu pedido en <strong>{deliveryDays} días</strong> estimados desde que aprueba tu venta. Después lo entregas e instalas tú a tu cliente.
       </div>
       <div className="flex flex-col gap-2">
         <Button variant="outline" onClick={onChangePassword}>

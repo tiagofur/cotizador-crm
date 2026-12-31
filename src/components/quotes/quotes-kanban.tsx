@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { useAppStore, profileOf } from '@/lib/store';
 import { dropProblem, isDeliveryOverdue, isEditable } from '@/lib/quotation-status';
+import { billableTotal } from '@/lib/payments';
 import { waPhone } from '@/lib/crm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFillHeight } from '@/hooks/use-fill-height';
 
 export interface QuotesKanbanProps {
   quotations: QuotationDTO[];
@@ -191,6 +193,7 @@ export default function QuotesKanban({
   onWhatsApp,
   onEdit,
 }: QuotesKanbanProps) {
+  const { ref: fillRef, style: fillStyle } = useFillHeight<HTMLDivElement>({ mode: 'height', min: 360 });
   const [draggedQuoteId, setDraggedQuoteId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<QuotationStatus | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -262,7 +265,7 @@ export default function QuotesKanban({
         <div className="flex items-center gap-2">
           <span className="font-semibold text-stone-700">Tablero de Cotizaciones & Pedidos:</span>
           <span className="text-stone-500">
-            Cocinas y maquilas en un mismo flujo. Al soltar en <strong>En Producción</strong> se
+            Proyectos de muebles y maquilas en un mismo flujo. Al soltar en <strong>En Producción</strong> se
             asigna código de pedido automáticamente.
           </span>
         </div>
@@ -275,11 +278,11 @@ export default function QuotesKanban({
       </div>
 
       {/* Tablero Kanban con scroll horizontal suave */}
-      <div className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] items-start">
+      <div ref={fillRef} style={fillStyle} className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] lg:min-h-0 items-start lg:items-stretch">
         {lifecycleColumns.map((col) => {
           const colQuotes = columns[col.status] ?? [];
           const Icon = col.icon;
-          const totalVal = colQuotes.reduce((acc, q) => acc + q.totalWithIva, 0);
+          const totalVal = colQuotes.reduce((acc, q) => acc + billableTotal(q), 0);
           /* Mientras se arrastra, solo se resalta la columna si acepta esa tarjeta */
           const accepts = !!dragged && dragged.status !== col.status && !dropProblem(dragged, col.status);
           const isOver = accepts && dragOverStatus === col.status;
@@ -331,7 +334,7 @@ export default function QuotesKanban({
               </div>
 
               {/* Lista de Tarjetas */}
-              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] overflow-y-auto">
+              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] lg:min-h-0 lg:max-h-none overflow-y-auto">
                 {colQuotes.length === 0 ? (
                   <div className="h-32 flex flex-col items-center justify-center border border-dashed border-stone-200 rounded-lg text-center p-3 text-stone-400">
                     <p className="text-xs italic">Sin cotizaciones</p>
@@ -440,21 +443,83 @@ export default function QuotesKanban({
                           )}
                         </div>
 
-                        {/* Total con IVA */}
-                        <div className="pt-1 border-t border-stone-100 flex items-center justify-between">
-                          <span className="text-[11px] text-stone-500">Total c/ IVA</span>
-                          <span className="text-xs font-bold text-stone-900 tabular-nums">
-                            {money(qt.totalWithIva)}
-                            {qt.cutsEstimated && (
-                              <span
-                                className="ml-1 align-middle inline-flex items-center rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300"
-                                title="Cortes estimados (Σ hojas × promedio); la tienda debe capturar las pasadas reales"
-                              >
-                                estimado
+                        {/* Total facturable */}
+                        <div className="pt-1 border-t border-stone-100 flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-stone-500">
+                            {qt.applyDistributor || qt.source === 'DISTRIBUIDOR' ? 'Fábrica c/ IVA' : 'Total c/ IVA'}
+                          </span>
+                          <div className="text-right">
+                            <span className="text-xs font-bold text-stone-900 tabular-nums">
+                              {money(billableTotal(qt))}
+                              {qt.cutsEstimated && (
+                                <span
+                                  className="ml-1 align-middle inline-flex items-center rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-300"
+                                  title="Cortes estimados (Σ hojas × promedio); la tienda debe capturar las pasadas reales"
+                                >
+                                  estimado
+                                </span>
+                              )}
+                            </span>
+                            {(qt.applyDistributor || qt.source === 'DISTRIBUIDOR') && (
+                              <span className="block text-[10px] text-stone-400 tabular-nums">
+                                Lista: {money(qt.totalWithIva)}
                               </span>
                             )}
-                          </span>
+                          </div>
                         </div>
+
+                        {/* Indicadores operativos (solo pedidos) */}
+                        {qt.summary && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {qt.summary.hasOverdueDue ? (
+                              <span className="rounded-full bg-rose-100 border border-rose-200 px-1.5 py-px text-[10px] font-semibold text-rose-700">
+                                Vencido {money(qt.summary.overdueAmount)}
+                              </span>
+                            ) : qt.summary.paymentStatus === 'PAGADO' ? (
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-px text-[10px] font-medium text-emerald-700">
+                                Pagado
+                              </span>
+                            ) : qt.summary.balance > 0 ? (
+                              <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-px text-[10px] font-medium text-amber-800">
+                                Saldo {money(qt.summary.balance)}
+                              </span>
+                            ) : null}
+                            {qt.summary.orderedQty > 0 && (
+                              <span
+                                className={cn(
+                                  'rounded-full border px-1.5 py-px text-[10px] font-medium tabular-nums',
+                                  qt.summary.deliveryStatus === 'COMPLETA'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : qt.summary.deliveryStatus === 'PARCIAL'
+                                      ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                      : 'bg-stone-50 border-stone-200 text-stone-500'
+                                )}
+                              >
+                                Ent {qt.summary.deliveredQty}/{qt.summary.orderedQty}
+                              </span>
+                            )}
+                            {qt.summary.openCasesCount > 0 && (
+                              <span className="rounded-full bg-rose-50 border border-rose-200 px-1.5 py-px text-[10px] font-semibold text-rose-700">
+                                Posventa ({qt.summary.openCasesCount})
+                              </span>
+                            )}
+                            {qt.summary.installationStatus === 'PENDIENTE_AGENDAR' && (
+                              <span className="rounded-full bg-violet-50 border border-violet-200 px-1.5 py-px text-[10px] font-medium text-violet-700">
+                                Inst. sin agendar
+                              </span>
+                            )}
+                            {qt.summary.installationStatus === 'AGENDADA' && (
+                              <span className="rounded-full bg-violet-100 border border-violet-200 px-1.5 py-px text-[10px] font-semibold text-violet-800">
+                                Inst. {qt.summary.installationScheduledAt ? formatDate(qt.summary.installationScheduledAt) : ''}
+                              </span>
+                            )}
+                            {qt.summary.installationStatus === 'INSTALADA' && (
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-px text-[10px] font-medium text-emerald-700">
+                                Instalada
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {/* Acciones Rápidas */}
                         <div className="flex items-center justify-between pt-1 border-t border-stone-100">

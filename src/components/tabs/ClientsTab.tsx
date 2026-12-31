@@ -86,6 +86,7 @@ import CrmPipelineKanban from '@/components/crm/crm-pipeline-kanban';
 import TasksKanban from '@/components/crm/tasks-kanban';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { useFillHeight } from '@/hooks/use-fill-height';
 
 /** Normaliza texto (minúsculas y sin acentos) */
 function norm(s: string): string {
@@ -124,6 +125,7 @@ const TONE_DOT: Record<ContactTone, string> = {
 type DetailView = { mode: 'detail' } | { mode: 'edit' } | null;
 
 export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
+  const { ref: fillRef, style: fillStyle } = useFillHeight<HTMLDivElement>();
   const allClients = useAppStore((s) => s.clients);
   /* Los distribuidores se gestionan en su propia pestaña: el CRM solo ve el resto */
   const clients = useMemo(() => allClients.filter((c) => c.kind !== 'DISTRIBUIDOR'), [allClients]);
@@ -132,7 +134,25 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
   const fetchClients = useAppStore((s) => s.fetchClients);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const setQuotationClientId = useAppStore((s) => s.setQuotationClientId);
+  const setMaquilaClientId = useAppStore((s) => s.setMaquilaClientId);
+  const setOpenQuotationId = useAppStore((s) => s.setOpenQuotationId);
+  const openClientId = useAppStore((s) => s.openClientId);
+  const setOpenClientId = useAppStore((s) => s.setOpenClientId);
   const thresholdDays = stalledThreshold(useAppStore((s) => s.catalog));
+  const [subTab, setSubTab] = useState<string>(initialSubTab ?? 'clientes');
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (!openClientId || allClients.length === 0) return;
+    const found = allClients.find((c) => c.id === openClientId);
+    if (!found) return;
+    setDetailClient(found);
+    setDetail({ mode: 'detail' });
+    setOpenClientId(null);
+  }, [openClientId, allClients, setOpenClientId]);
   // Borrar clientes es de ADMIN: al resto no se le ofrece un botón que el servidor rechazaría
   const { user } = useSession();
   const canDelete = user?.role === 'ADMIN';
@@ -319,7 +339,7 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
       </div>
 
       {/* ================= Sub-pestañas: Clientes / Pipeline / Seguimientos / Reportes ================= */}
-      <Tabs defaultValue={initialSubTab ?? 'clientes'}>
+      <Tabs value={subTab} onValueChange={setSubTab}>
         <TabsList className="bg-white border border-stone-200 h-10 p-1 max-w-full overflow-x-auto no-scrollbar">
           <TabsTrigger
             value="clientes"
@@ -501,7 +521,7 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
               )}
             </div>
           ) : (
-            <div className={cn('max-h-[62vh] overflow-auto -mx-1 px-1')}>
+            <div ref={fillRef} style={fillStyle} className={cn('max-h-[62vh] overflow-auto -mx-1 px-1')}>
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-white">
                   <TableRow className="hover:bg-white">
@@ -769,6 +789,16 @@ export default function ClientsTab({ onNavigate, initialSubTab }: TabProps) {
             if (detailClient) setQuotationClientId(detailClient.id);
             setDetail(null);
             onNavigate?.('cotizador');
+          }}
+          onNewMaquila={() => {
+            if (detailClient) setMaquilaClientId(detailClient.id);
+            setDetail(null);
+            onNavigate?.('maquila');
+          }}
+          onOpenQuotation={(quotationId) => {
+            setDetail(null);
+            setOpenQuotationId(quotationId);
+            onNavigate?.('cotizaciones');
           }}
           onWhatsApp={waPhone(detailClient.phone) ? () => setWaFor(detailClient) : undefined}
           historyVersion={historyVersion}

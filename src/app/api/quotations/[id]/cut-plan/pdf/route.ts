@@ -5,7 +5,14 @@ import { requireRole } from '@/lib/server/auth';
 import PDFDocument from 'pdfkit';
 import { db } from '@/lib/db';
 import { getSettings } from '@/lib/server/queries';
-import { getMuebleHardware, type CutPlanHardwareItem } from '@/lib/server/cut-plans';
+import {
+  buildCutInputRows,
+  fingerprintRows,
+  generateCutPlan,
+  getMuebleHardware,
+  persistAppliedCutPlan,
+  type CutPlanHardwareItem,
+} from '@/lib/server/cut-plans';
 import type { CutPlanConfig, CutPlanResult, CutSheet } from '@/lib/optimizer';
 
 type Params = { params: Promise<{ id: string }> };
@@ -352,7 +359,7 @@ function renderShoppingPage(doc: PDFKit.PDFDocument, data: { result: CutPlanResu
 
   doc.font('Helvetica-Bold').fontSize(13).fillColor(BRAND.green).text('LISTA DE COMPRAS', M, 26, { lineBreak: false });
   doc.font('Helvetica').fontSize(8).fillColor(BRAND.gray)
-    .text('Cantidades exactas del despiece, sin margen de compra · el plan de cocinas es informativo y no cambia la cotización', M, 44, { lineBreak: false });
+    .text('Cantidades exactas del despiece, sin margen de compra · el plan de muebles es informativo y no cambia la cotización', M, 44, { lineBreak: false });
   doc.moveTo(M, 58).lineTo(PAGE_W - M, 58).lineWidth(1).strokeColor(BRAND.gold).stroke();
 
   const sheetDimsByMaterial = new Map(data.result.sheets.map((s) => [s.materialId, `${s.sheetLengthMm} × ${s.sheetWidthMm} mm`]));
@@ -404,7 +411,7 @@ function renderShoppingPage(doc: PDFKit.PDFDocument, data: { result: CutPlanResu
   }
 
   doc.font('Helvetica').fontSize(7).fillColor(BRAND.gray)
-    .text('Compra sugerida: redondea hacia arriba según la presentación del proveedor; los retazos útiles del plan pueden cubrir parte de otra cocina.', M, PAGE_H - 26, { lineBreak: false });
+    .text('Compra sugerida: redondea hacia arriba según la presentación del proveedor; los retazos útiles del plan pueden cubrir parte de otro proyecto.', M, PAGE_H - 26, { lineBreak: false });
 }
 
 /** GET: PDF del plan de corte (última versión o ?version=N) */
@@ -415,15 +422,51 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const q = await db.quotation.findUnique({
     where: { id },
-    select: { folio: true, kind: true, clientName: true, title: true, orderCode: true },
+    select: {
+      folio: true,
+      kind: true,
+      clientName: true,
+      title: true,
+      orderCode: true,
+      sheetsEstimated: true,
+      cutsEstimated: true,
+      _count: { select: { maquilaPieces: true, items: true } },
+    },
   });
   if (!q) return NextResponse.json({ error: 'Documento no encontrado' }, { status: 404 });
 
   const versionParam = new URL(req.url).searchParams.get('version');
-  const plan = versionParam
+  let plan = versionParam
     ? await db.cutPlan.findUnique({ where: { quotationId_version: { quotationId: id, version: Number(versionParam) } } })
     : await db.cutPlan.findFirst({ where: { quotationId: id }, orderBy: { version: 'desc' } });
-  if (!plan) return NextResponse.json({ error: 'El documento no tiene plan de corte; genera uno en Optimización' }, { status: 404 });
+
+  // Si no se pidió una versión específica, generar (o refrescar si cambió un proyecto de muebles) al vuelo
+  if (!versionParam) {
+    try {
+      if (!plan && q.kind === 'MAQUILA' && q._count.maquilaPieces > 0) {
+        if (!q.sheetsEstimated && !q.cutsEstimated) {
+          await persistAppliedCutPlan(id);
+        } else {
+          await generateCutPlan(id);
+        }
+        plan = await db.cutPlan.findFirst({ where: { quotationId: id }, orderBy: { version: 'desc' } });
+      } else if (q.kind !== 'MAQUILA' && q._count.items > 0) {
+        let shouldGenerate = !plan;
+        if (plan) {
+          const { rows } = await buildCutInputRows(id);
+          shouldGenerate = rows.length > 0 && fingerprintRows(rows) !== plan.fingerprint;
+        }
+        if (shouldGenerate) {
+          await generateCutPlan(id);
+          plan = await db.cutPlan.findFirst({ where: { quotationId: id }, orderBy: { version: 'desc' } });
+        }
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'No se pudo generar el plan de corte';
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
+  if (!plan) return NextResponse.json({ error: 'El documento no tiene despiece para generar un plan de corte' }, { status: 404 });
 
   const settings = await getSettings();
   const result = JSON.parse(plan.planJson) as CutPlanResult;
@@ -438,7 +481,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   renderCover(doc, {
     clientName: q.clientName,
     title: q.title,
-    kindLabel: q.kind === 'MAQUILA' ? 'Maquila' : 'Cocina',
+    kindLabel: q.kind === 'MAQUILA' ? 'Maquila' : 'Muebles',
     config,
     result,
     planVersion: plan.version,

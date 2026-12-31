@@ -7,6 +7,11 @@ import { generateCutPlan, applyCutPlan, getCutPlanStatus, type CutPlanApplyOutco
 import { GET as getCutPlanRoute } from '@/app/api/quotations/[id]/cut-plan/route';
 import { POST as optimizeRoute } from '@/app/api/quotations/[id]/optimize/route';
 import { GET as getPdfRoute } from '@/app/api/quotations/[id]/cut-plan/pdf/route';
+import { GET as getPiecesCsvRoute } from '@/app/api/quotations/[id]/pieces-csv/route';
+import { POST as createQuotationRoute } from '@/app/api/quotations/route';
+import { PUT as updateQuotationRoute } from '@/app/api/quotations/[id]/route';
+import { optimizeCutPlan, cutPlanConfigFromSettings } from '@/lib/optimizer';
+import { buildMaquilaPiecesCsv } from '@/lib/maquila-csv';
 import { writeFileSync } from 'node:fs';
 
 let failures = 0;
@@ -77,6 +82,7 @@ async function main() {
     },
   });
 
+  let autoPlanQuotationId: string | null = null;
   try {
     /* ---------- MAQUILA: generar → aplicar ---------- */
     const plan = await generateCutPlan(maquila.id, {});
@@ -199,8 +205,224 @@ async function main() {
     const disposition = pdfCocinaRes.headers.get('content-disposition') ?? '';
     check(disposition.includes('-optimizacion-v'), 'filename del PDF incluye versión', disposition);
     writeFileSync('/tmp/e2e-plan-cocina.pdf', cd);
+
+    /* ---------- Auto-generación de CutPlan al pedir PDF de cocina sin plan previo ---------- */
+    await db.cutPlan.deleteMany({ where: { quotationId: cocina.id } });
+    const regenCocinaPdfRes = await getPdfRoute(
+      new NextRequest(`http://localhost/api/quotations/${cocina.id}/cut-plan/pdf`, { headers: { cookie } }),
+      { params: Promise.resolve({ id: cocina.id }) }
+    );
+    const regenCocinaBytes = new Uint8Array(await regenCocinaPdfRes.arrayBuffer());
+    const regenCocinaStatus = await getCutPlanStatus(cocina.id);
+    check(
+      regenCocinaPdfRes.status === 200 &&
+        regenCocinaBytes.length > 5000 &&
+        String.fromCharCode(...regenCocinaBytes.slice(0, 5)) === '%PDF-' &&
+        !!regenCocinaStatus.plan,
+      'GET cut-plan/pdf auto-genera CutPlan en cocina sin plan previo',
+      `bytes=${regenCocinaBytes.length} v${regenCocinaStatus.plan?.version}`
+    );
+
+    /* ---------- MAQUILA: optimizar y convertir a tableros desde POST/PUT ---------- */
+    const settings = await db.settings.findUniqueOrThrow({ where: { id: 'default' } });
+    const cutCfgInput = {
+      sawKerfMm: settings.sawKerfMm,
+      trimMarginMm: settings.trimMarginMm,
+      edgeBandThicknessMm: settings.edgeBandThicknessMm,
+      minRemnantWidthMm: settings.minRemnantWidthMm,
+      minRemnantLengthMm: settings.minRemnantLengthMm,
+      deductEdgeBand: true,
+      allowRotationNoGrain: true,
+    };
+    const initialPieces = [
+      { name: 'Costado', qty: 4, length: 700, width: 550, materialId: mat.id, grain: false, bandL1: true, bandL2: false, bandA1: false, bandA2: false },
+      { name: 'Entrepaño', qty: 4, length: 600, width: 500, materialId: mat.id, grain: false, bandL1: true, bandL2: true, bandA1: false, bandA2: false },
+    ];
+    const initialOpt = optimizeCutPlan(
+      initialPieces.map((p) => ({
+        ...p,
+        code: null,
+        material: { id: mat.id, name: mat.name, sheetWidth: mat.sheetWidth, sheetLength: mat.sheetLength, sheetCost: mat.sheetCost, isMaderado: mat.isMaderado },
+      })),
+      cutPlanConfigFromSettings(settings, cutCfgInput)
+    );
+    const createAutoRes = await createQuotationRoute(
+      new NextRequest('http://localhost/api/quotations', {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          clientName: 'ZZ-E2E Carpintero AutoPlan',
+          kind: 'MAQUILA',
+          finish: 'BLANCO',
+          applyDistributor: false,
+          items: [],
+          maquilaPieces: initialPieces,
+          maquilaLines: initialOpt.stats.map((s) => ({ materialId: s.materialId, sheetsQty: s.sheets, edgeBandMl: Math.round(s.edgeBandMl * 100) / 100 })),
+          cutQty: initialOpt.totals.passes,
+          cutsAreReal: true,
+          sheetsEstimated: false,
+          cutPlanConfig: cutCfgInput,
+        }),
+      })
+    );
+    check(createAutoRes.status === 201, 'POST maquila optimizada responde 201');
+    const createdAuto = (await createAutoRes.json()) as {
+      id: string;
+      sheetsEstimated: boolean;
+      cutsEstimated: boolean;
+      maquilaPieces: unknown[];
+      maquilaLines: { materialId: string; sheetsQty: number }[];
+    };
+    autoPlanQuotationId = createdAuto.id;
+    check(!createdAuto.sheetsEstimated && !createdAuto.cutsEstimated, 'POST maquila optimizada guarda hojas y cortes reales');
+    check(createdAuto.maquilaPieces.length === initialPieces.length, 'POST maquila optimizada conserva el despiece');
+    check(
+      createdAuto.maquilaLines.length === initialOpt.stats.length &&
+        createdAuto.maquilaLines.every((l) => initialOpt.stats.some((s) => s.materialId === l.materialId && s.sheets === l.sheetsQty)),
+      'POST maquila optimizada guarda tableros completos exactos'
+    );
+    const autoStatus1 = await getCutPlanStatus(createdAuto.id);
+    check(
+      autoStatus1.applied && !autoStatus1.stale && autoStatus1.plan?.status === 'APLICADO' && autoStatus1.plan?.version === 1,
+      'POST maquila optimizada persiste CutPlan v1 APLICADO y vigente',
+      `v${autoStatus1.plan?.version} ${autoStatus1.plan?.status} stale=${autoStatus1.stale}`
+    );
+    const autoPdfRes = await getPdfRoute(
+      new NextRequest(`http://localhost/api/quotations/${createdAuto.id}/cut-plan/pdf`, { headers: { cookie } }),
+      { params: Promise.resolve({ id: createdAuto.id }) }
+    );
+    const autoPdfBytes = new Uint8Array(await autoPdfRes.arrayBuffer());
+    check(
+      autoPdfRes.status === 200 && autoPdfBytes.length > 5000 && String.fromCharCode(...autoPdfBytes.slice(0, 5)) === '%PDF-',
+      'PDF de taller funciona inmediatamente tras guardar maquila optimizada',
+      `${autoPdfBytes.length} bytes`
+    );
+
+    const updatedPieces = [
+      ...initialPieces,
+      { name: 'Puerta', qty: 2, length: 700, width: 400, materialId: mat.id, grain: false, bandL1: true, bandL2: true, bandA1: true, bandA2: true },
+    ];
+    const updatedOpt = optimizeCutPlan(
+      updatedPieces.map((p) => ({
+        ...p,
+        code: null,
+        material: { id: mat.id, name: mat.name, sheetWidth: mat.sheetWidth, sheetLength: mat.sheetLength, sheetCost: mat.sheetCost, isMaderado: mat.isMaderado },
+      })),
+      cutPlanConfigFromSettings(settings, cutCfgInput)
+    );
+    const updateAutoRes = await updateQuotationRoute(
+      new NextRequest(`http://localhost/api/quotations/${createdAuto.id}`, {
+        method: 'PUT',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          clientName: 'ZZ-E2E Carpintero AutoPlan',
+          kind: 'MAQUILA',
+          finish: 'BLANCO',
+          applyDistributor: false,
+          items: [],
+          maquilaPieces: updatedPieces,
+          maquilaLines: updatedOpt.stats.map((s) => ({ materialId: s.materialId, sheetsQty: s.sheets, edgeBandMl: Math.round(s.edgeBandMl * 100) / 100 })),
+          cutQty: updatedOpt.totals.passes,
+          cutsAreReal: true,
+          sheetsEstimated: false,
+          cutPlanConfig: cutCfgInput,
+        }),
+      }),
+      { params: Promise.resolve({ id: createdAuto.id }) }
+    );
+    check(updateAutoRes.status === 200, 'PUT maquila re-optimizada responde 200');
+    const autoStatus2 = await getCutPlanStatus(createdAuto.id);
+    check(
+      autoStatus2.applied && !autoStatus2.stale && autoStatus2.plan?.status === 'APLICADO' && autoStatus2.plan?.version === 2,
+      'PUT maquila re-optimizada persiste CutPlan v2 APLICADO y vigente',
+      `v${autoStatus2.plan?.version} ${autoStatus2.plan?.status} stale=${autoStatus2.stale}`
+    );
+
+    /* ---------- CSV de piezas de maquila y protección de fórmulas ---------- */
+    const csvRes = await getPiecesCsvRoute(
+      new NextRequest(`http://localhost/api/quotations/${createdAuto.id}/pieces-csv`, { headers: { cookie } }),
+      { params: Promise.resolve({ id: createdAuto.id }) }
+    );
+    const csvText = await csvRes.text();
+    check(
+      csvRes.status === 200 &&
+        (csvRes.headers.get('content-type') ?? '').includes('text/csv') &&
+        csvText.startsWith('\uFEFF') &&
+        csvText.includes('Pieza,Cantidad,Largo mm,Ancho mm,Material') &&
+        csvText.includes('Costado') &&
+        csvText.includes('Entrepaño'),
+      'GET pieces-csv devuelve CSV UTF-8 con BOM y piezas',
+      `status=${csvRes.status} bytes=${csvText.length}`
+    );
+    const sanitizedCsv = buildMaquilaPiecesCsv([
+      { name: '=SUM(A1:A2)', qty: 1, length: 500, width: 300, notes: '+CMD' },
+    ]);
+    check(
+      sanitizedCsv.includes("'=SUM(A1:A2)") && sanitizedCsv.includes("'+CMD"),
+      'buildMaquilaPiecesCsv neutraliza prefijos de fórmula'
+    );
+
+    /* ---------- Auto-generación de CutPlan al pedir PDF sin plan previo ---------- */
+    await db.cutPlan.deleteMany({ where: { quotationId: createdAuto.id } });
+    const regenPdfRes = await getPdfRoute(
+      new NextRequest(`http://localhost/api/quotations/${createdAuto.id}/cut-plan/pdf`, { headers: { cookie } }),
+      { params: Promise.resolve({ id: createdAuto.id }) }
+    );
+    const regenPdfBytes = new Uint8Array(await regenPdfRes.arrayBuffer());
+    const regenStatus = await getCutPlanStatus(createdAuto.id);
+    check(
+      regenPdfRes.status === 200 &&
+        regenPdfBytes.length > 5000 &&
+        String.fromCharCode(...regenPdfBytes.slice(0, 5)) === '%PDF-' &&
+        !!regenStatus.plan,
+      'GET cut-plan/pdf auto-genera CutPlan en maquila con piezas si no existía',
+      `bytes=${regenPdfBytes.length} v${regenStatus.plan?.version}`
+    );
+
+    /* ---------- Overrides de parámetros de corte en PUT ---------- */
+    const customCfg = { ...cutCfgInput, sawKerfMm: 5, trimMarginMm: 12, allowRotationNoGrain: false };
+    const customOpt = optimizeCutPlan(
+      updatedPieces.map((p) => ({
+        ...p,
+        code: null,
+        material: { id: mat.id, name: mat.name, sheetWidth: mat.sheetWidth, sheetLength: mat.sheetLength, sheetCost: mat.sheetCost, isMaderado: mat.isMaderado },
+      })),
+      cutPlanConfigFromSettings(settings, customCfg)
+    );
+    const customPutRes = await updateQuotationRoute(
+      new NextRequest(`http://localhost/api/quotations/${createdAuto.id}`, {
+        method: 'PUT',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          clientName: 'ZZ-E2E Carpintero AutoPlan',
+          kind: 'MAQUILA',
+          finish: 'BLANCO',
+          applyDistributor: false,
+          items: [],
+          maquilaPieces: updatedPieces,
+          maquilaLines: customOpt.stats.map((s) => ({ materialId: s.materialId, sheetsQty: s.sheets, edgeBandMl: Math.round(s.edgeBandMl * 100) / 100 })),
+          cutQty: customOpt.totals.passes,
+          cutsAreReal: true,
+          sheetsEstimated: false,
+          cutPlanConfig: customCfg,
+        }),
+      }),
+      { params: Promise.resolve({ id: createdAuto.id }) }
+    );
+    const customStatus = await getCutPlanStatus(createdAuto.id);
+    check(
+      customPutRes.status === 200 &&
+        customStatus.plan?.config.sawKerfMm === 5 &&
+        customStatus.plan?.config.trim.topMm === 12 &&
+        customStatus.plan?.config.allowRotationNoGrain === false,
+      'PUT maquila persiste overrides de parámetros de corte',
+      `kerf=${customStatus.plan?.config.sawKerfMm} trim=${customStatus.plan?.config.trim.topMm} rot=${customStatus.plan?.config.allowRotationNoGrain}`
+    );
   } finally {
     /* ---------- Limpieza ---------- */
+    if (autoPlanQuotationId) {
+      await db.quotation.deleteMany({ where: { id: autoPlanQuotationId } });
+    }
     await db.quotation.deleteMany({ where: { folio: { startsWith: 'ZZ-E2E-' } } });
     await db.furniture.deleteMany({ where: { code: { startsWith: 'ZZE2E' } } });
     await db.hardware.deleteMany({ where: { name: { startsWith: 'ZZ-E2E Bisagra' } } });

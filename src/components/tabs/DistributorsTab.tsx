@@ -117,7 +117,7 @@ function orderWaMessage(p: DistributorProjectInternalDTO): string {
     case 'PRODUCCION':
       return `Hola! Tu pedido ${folio} está aprobado y en producción.${entrega ? ` Entrega estimada: ${entrega}.` : ''}`;
     case 'TERMINADO':
-      return `Hola! ¡Tu cocina ${folio} está terminada y lista para recoger en la fábrica!`;
+      return `Hola! ¡Tu pedido ${folio} está terminado y listo para recoger en la fábrica!`;
     case 'ENTREGADA':
       return `Hola! Tu pedido ${folio} ya fue entregado por la fábrica. Queda de tu lado la entrega e instalación con tu cliente.`;
     case 'RECHAZADA':
@@ -132,6 +132,7 @@ export default function DistributorsTab(_props: TabProps) {
   const { user } = useSession();
   const isAdmin = user?.role === 'ADMIN';
   const fetchClients = useAppStore((s) => s.fetchClients);
+  const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const [summaries, setSummaries] = useState<Summary[] | null>(null);
   const [search, setSearch] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -179,11 +180,12 @@ export default function DistributorsTab(_props: TabProps) {
     if (detailId) void loadDetail(detailId);
   }, [detailId, loadDetail]);
 
-  /* Un cambio en esta ficha también mueve datos del CRM (tipo, etapa, último contacto) */
+  /* Un cambio en esta ficha también mueve datos del CRM y los contadores de la barra superior */
   const refreshAll = useCallback(() => {
     void loadSummaries();
     void fetchClients();
-  }, [loadSummaries, fetchClients]);
+    void fetchQuotations();
+  }, [loadSummaries, fetchClients, fetchQuotations]);
 
   const filtered = useMemo(() => {
     const q = norm(search.trim());
@@ -223,7 +225,7 @@ export default function DistributorsTab(_props: TabProps) {
         <div>
           <h2 className="text-xl font-bold">Distribuidores</h2>
           <p className="text-sm text-stone-500">
-            Sus proyectos de cocina, su acceso al portal y cómo convierten.
+            Sus proyectos, su acceso al portal y cómo convierten.
             {porAprobarTotal > 0 && (
               <strong className="ml-1 text-violet-700">{porAprobarTotal} venta(s) por aprobar.</strong>
             )}
@@ -329,12 +331,13 @@ export default function DistributorsTab(_props: TabProps) {
 }
 
 function FunnelBar({ funnel }: { funnel: DistributorFunnel }) {
-  const items: { label: string; value: number; cls: string }[] = [
-    { label: 'Borrador', value: funnel.borradores, cls: 'bg-stone-300' },
-    { label: 'Enviada', value: funnel.enviadas, cls: 'bg-amber-400' },
-    { label: 'Vendida', value: funnel.vendidas, cls: 'bg-violet-500' },
-    { label: 'Instalada', value: funnel.instaladas, cls: 'bg-teal-500' },
-    { label: 'Cancelada', value: funnel.canceladas, cls: 'bg-red-300' },
+  const items: { label: string; value: number; cls: string; dot: string }[] = [
+    { label: 'Borrador', value: funnel.borradores, cls: 'bg-stone-300', dot: 'bg-stone-400' },
+    { label: 'Enviada', value: funnel.enviadas, cls: 'bg-amber-400', dot: 'bg-amber-400' },
+    { label: 'Vendida', value: funnel.vendidas, cls: 'bg-violet-500', dot: 'bg-violet-500' },
+    { label: 'Instalada', value: funnel.instaladas, cls: 'bg-teal-500', dot: 'bg-teal-500' },
+    { label: 'Rechazada', value: funnel.rechazadas, cls: 'bg-rose-400', dot: 'bg-rose-400' },
+    { label: 'Cancelada', value: funnel.canceladas, cls: 'bg-red-300', dot: 'bg-red-300' },
   ];
   const total = items.reduce((a, i) => a + i.value, 0);
   return (
@@ -346,7 +349,12 @@ function FunnelBar({ funnel }: { funnel: DistributorFunnel }) {
         <span>
           Cierre: <strong className={cn(funnel.cierre == null ? 'text-stone-400' : funnel.cierre >= 0.5 ? 'text-emerald-700' : 'text-amber-700')}>{funnel.cierre == null ? '—' : `${Math.round(funnel.cierre * 100)}%`}</strong>
         </span>
-        <span>Enviadas: {funnel.enviadas}</span>
+        {items.filter((i) => i.value > 0 || i.label === 'Enviada').map((i) => (
+          <span key={i.label} className="inline-flex items-center gap-1">
+            <span className={cn('h-2 w-2 rounded-full shrink-0', i.dot)} aria-hidden />
+            {i.label}: <strong className="text-stone-700 tabular-nums">{i.value}</strong>
+          </span>
+        ))}
         {funnel.sinRespuesta > 0 && <span className="text-orange-600 font-medium">{funnel.sinRespuesta} sin respuesta (+{STALE_QUOTE_DAYS}d)</span>}
         {funnel.ticketPromedio != null && <span>Ticket: {money(funnel.ticketPromedio)}</span>}
       </div>
@@ -968,10 +976,11 @@ function PortalAccessDialog({
   const [tempPassword, setTempPassword] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const companyName = useAppStore((s) => s.catalog?.settings.companyName) || 'la fábrica';
   /* Destino del aviso por WhatsApp: el teléfono del acceso, o el que se esté capturando */
   const waNumber = waPhone(phone ?? contact);
   const waMessage = tempPassword
-    ? encodeURIComponent(`Hola, tu acceso al portal de Nahú Cocinas ya está listo.\nUsuario: ${existing?.label ?? contact}\nContraseña temporal: ${tempPassword}\nEntra en la dirección que te compartimos y cámbiala al primer inicio.`)
+    ? encodeURIComponent(`Hola, tu acceso al portal de ${companyName} ya está listo.\nUsuario: ${existing?.label ?? contact}\nContraseña temporal: ${tempPassword}\nEntra en la dirección que te compartimos y cámbiala al primer inicio.`)
     : '';
 
   async function submit() {
@@ -1165,8 +1174,12 @@ function NewDistributorDialog({
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="dist-name">Nombre o razón social *</Label>
-            <Input id="dist-name" value={form.name} onChange={(e) => set('name', e.target.value)} required autoFocus placeholder="Cocinas del Puerto S.A." />
+            <Label htmlFor="dist-name">Nombre o contacto *</Label>
+            <Input id="dist-name" value={form.name} onChange={(e) => set('name', e.target.value)} required autoFocus placeholder="Juan Pérez" />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="dist-company">Empresa</Label>
+            <Input id="dist-company" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder="Nombre comercial (opcional)" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="dist-phone">Teléfono</Label>

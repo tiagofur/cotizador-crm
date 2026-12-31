@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import type { DistributorProjectDTO, EndCustomerDTO } from '@/lib/distributors';
 import { CANCEL_REASONS, DISTRIBUTOR_STAGE_LABELS, FACTORY_STAGE_LABELS } from '@/lib/distributors';
-import { money, formatDate } from '@/lib/format';
+import { money, formatDate, num } from '@/lib/format';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -186,7 +186,7 @@ export default function PortalProjects({ projects, onRefresh, onEdit, onNew }: P
           <div className="space-y-1">
             <h3 className="font-semibold text-stone-900">Aún no tienes proyectos</h3>
             <p className="text-sm text-stone-500 max-w-sm">
-              Arma una cocina con el catálogo, ponle el precio que quieras a tu cliente y envíala a tu cliente o regístrala como venta.
+              Arma un proyecto con el catálogo, ponle el precio que quieras a tu cliente y envíalo o regístralo como venta.
             </p>
           </div>
           <Button onClick={onNew} className="bg-brand-600 hover:bg-brand-700 text-white">
@@ -376,7 +376,7 @@ function ProjectCard({
 
         <p className="text-xs text-stone-500">
           {p.clientName} · {unidades} mueble{unidades === 1 ? '' : 's'} · {p.finishName}
-          {p.countertop ? ` · cubierta ${p.countertop.name}` : ''}
+          {p.countertop ? ` · cubierta ${p.countertop.name}${p.countertopMl > 0 ? ` (${num(p.countertopMl)} m)` : ''}` : ''}
         </p>
 
         <div className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 space-y-0.5 text-sm">
@@ -404,7 +404,7 @@ function ProjectCard({
         )}
         {p.factory === 'TERMINADO' && (
           <p className="rounded-md bg-sky-50 border border-sky-200 px-2.5 py-1.5 text-xs text-sky-800">
-            La fábrica terminó tu cocina: lista para recoger.
+            La fábrica terminó tu pedido: listo para recoger.
           </p>
         )}
         {p.orderCode && (
@@ -426,9 +426,9 @@ function ProjectCard({
               <Send className="w-3 h-3" /> Enviar a mi cliente
             </Button>
           )}
-          {onSell && ['BORRADOR', 'ENVIADA'].includes(p.stage) && (
+          {onSell && (['BORRADOR', 'ENVIADA'].includes(p.stage) || p.factory === 'RECHAZADA') && (
             <Button size="sm" onClick={onSell} className="h-8 text-xs bg-brand-600 hover:bg-brand-700 text-white">
-              <CheckCircle2 className="w-3 h-3" /> Registrar venta
+              <CheckCircle2 className="w-3 h-3" /> {p.factory === 'RECHAZADA' ? 'Reenviar venta' : 'Registrar venta'}
             </Button>
           )}
           {onWithdraw && p.factory === 'POR_APROBAR' && (
@@ -441,7 +441,7 @@ function ProjectCard({
               <Wrench className="w-3 h-3" /> Ya la instalé
             </Button>
           )}
-          {(['BORRADOR', 'ENVIADA', 'VENDIDA'].includes(p.stage) || p.factory === 'RECHAZADA') && (
+          {(['BORRADOR', 'ENVIADA', 'VENDIDA', 'INSTALADA'].includes(p.stage) || p.factory === 'RECHAZADA') && (
             <a
               href={`/api/portal/distributor/projects/${p.id}/pdf`}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-stone-200 bg-white px-2 text-xs font-medium text-stone-700 hover:bg-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
@@ -450,7 +450,7 @@ function ProjectCard({
               <FileText className="w-3 h-3" /> PDF
             </a>
           )}
-          {(['BORRADOR', 'ENVIADA', 'VENDIDA'].includes(p.stage) || p.factory === 'RECHAZADA') && (
+          {(['BORRADOR', 'ENVIADA', 'VENDIDA', 'INSTALADA'].includes(p.stage) || p.factory === 'RECHAZADA') && (
             <a
               href={`/api/portal/distributor/projects/${p.id}/pdf?mode=summary`}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-stone-200 bg-white px-2 text-xs font-medium text-stone-700 hover:bg-stone-50 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"

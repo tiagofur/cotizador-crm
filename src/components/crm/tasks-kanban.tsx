@@ -25,6 +25,7 @@ import {
 import { cn } from '@/lib/utils';
 import { contactTone, followUpStatus, waPhone } from '@/lib/crm';
 import { useAppStore, stalledThreshold } from '@/lib/store';
+import { useFillHeight } from '@/hooks/use-fill-height';
 
 export type TaskColumnId = 'overdue' | 'today' | 'upcoming' | 'unscheduled' | 'completed';
 
@@ -105,6 +106,7 @@ export default function TasksKanban({
   onNewQuotation,
   onRefresh,
 }: TasksKanbanProps) {
+  const { ref: fillRef, style: fillStyle } = useFillHeight<HTMLDivElement>({ mode: 'height', min: 360 });
   const [draggedClientId, setDraggedClientId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<TaskColumnId | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -240,7 +242,7 @@ export default function TasksKanban({
       </div>
 
       {/* Tablero Kanban */}
-      <div className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] items-start">
+      <div ref={fillRef} style={fillStyle} className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] lg:min-h-0 items-start lg:items-stretch">
         {COLUMNS.map((col) => {
           const items = categorized[col.id];
           const Icon = col.icon;
@@ -283,7 +285,7 @@ export default function TasksKanban({
               </div>
 
               {/* Lista */}
-              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] overflow-y-auto">
+              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] lg:min-h-0 lg:max-h-none overflow-y-auto">
                 {items.length === 0 ? (
                   <div className="h-32 flex flex-col items-center justify-center border border-dashed border-stone-200 rounded-lg text-center p-3 text-stone-400">
                     <p className="text-xs italic">Sin pendientes aquí</p>

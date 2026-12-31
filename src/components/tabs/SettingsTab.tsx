@@ -69,7 +69,7 @@ function toForm(s: SettingsDTO): FormState {
     companyPhone: s.companyPhone ?? '',
     companyEmail: s.companyEmail ?? '',
     companyAddress: s.companyAddress ?? '',
-    saleFactor: String(s.saleFactor ?? 6.7),
+    saleFactor: String(s.saleFactor ?? 7.5),
     ivaPercent: String(Math.round((s.ivaRate ?? 0.16) * 10000) / 100),
     distributorPercent: String(Math.round((s.distributorDiscount ?? 0.35) * 10000) / 100),
     laborPerUnit: String(s.laborPerUnit ?? 0),
@@ -213,7 +213,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
       toast.error('El umbral de retazo útil no puede ser negativo.');
       return;
     }
-    for (const [label, v] of [['plazo de maquila', deliveryDaysMaquila], ['plazo de cocinas', deliveryDaysCocina]] as const) {
+    for (const [label, v] of [['plazo de maquila', deliveryDaysMaquila], ['plazo de muebles', deliveryDaysCocina]] as const) {
       if (v < 0 || v > 365) {
         toast.error(`El ${label} debe estar entre 0 y 365 días.`);
         return;
@@ -335,7 +335,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                   id="companyName"
                   value={form.companyName}
                   onChange={(e) => set('companyName', e.target.value)}
-                  placeholder="Muebles y Cocinas Integrales"
+                  placeholder="Ej. Carpintería y Muebles a Medida"
                   className="bg-white"
                   autoComplete="organization"
                 />
@@ -694,7 +694,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                 <p className="text-xs text-stone-500">Predeterminado 7 días naturales</p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="deliveryDaysCocina">Cocinas armadas (días)</Label>
+                <Label htmlFor="deliveryDaysCocina">Muebles armados (días)</Label>
                 <Input
                   id="deliveryDaysCocina"
                   type="number"
@@ -800,7 +800,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
         </div>
 
         {/* Lateral: cómo se calcula */}
-        <Card className="h-fit min-w-0 lg:sticky lg:top-24 lg:self-start">
+        <Card className="h-fit min-w-0 lg:sticky lg:top-18 lg:self-start">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Calculator className="w-4 h-4 text-amber-600" aria-hidden="true" />

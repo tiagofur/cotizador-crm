@@ -12,6 +12,7 @@ import { logSaleToCrm } from '@/lib/server/crm';
 import { logDistributorOrderApproved } from '@/lib/server/distributors';
 import { recordAudit } from '@/lib/server/audit';
 import { isQuoteExpired } from '@/lib/quote-expiry';
+import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,13 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (q.orderCode) {
       return NextResponse.json({ ...q, alreadyHadCode: true, message: 'Esta cotización ya tiene código de pedido' });
+    }
+
+    if (isDiscountApprovalBlocked(q)) {
+      return NextResponse.json(
+        { error: discountBlockMessage(q), code: 'DISCOUNT_APPROVAL_REQUIRED' },
+        { status: 409 }
+      );
     }
 
     if (isQuoteExpired({ orderCode: q.orderCode, status: q.status, validUntil: q.validUntil })) {

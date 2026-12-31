@@ -205,6 +205,7 @@ export default function DashboardTab({ onNavigate }: TabProps) {
   const clients = useMemo(() => allClients.filter((c) => c.kind !== 'DISTRIBUIDOR'), [allClients]);
   const { user } = useSession();
   const canSeeFurniture = user?.role === 'ADMIN';
+  const isAdmin = canSeeFurniture;
 
   const pendingFollowUps = useMemo(
     () =>
@@ -216,6 +217,10 @@ export default function DashboardTab({ onNavigate }: TabProps) {
   );
 
   const expiringQuotes = useMemo(() => listExpiringQuotes(quotations), [quotations]);
+  const pendingDiscountApprovals = useMemo(
+    () => (isAdmin ? quotations.filter((q) => q.discountApproval === 'PENDIENTE') : []),
+    [isAdmin, quotations]
+  );
 
   const openOrder = (id: string) => {
     setOpenQuotationId(id);
@@ -590,6 +595,46 @@ export default function DashboardTab({ onNavigate }: TabProps) {
               )}
             </CardContent>
           </Card>
+
+          {pendingDiscountApprovals.length > 0 && (
+            <Card>
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                    Aprobaciones de descuento pendientes
+                  </CardTitle>
+                  <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900 text-[10px]">
+                    {pendingDiscountApprovals.length}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1.5">
+                  {pendingDiscountApprovals.slice(0, 6).map((q) => (
+                    <li key={q.id}>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('cotizaciones', { cot: q.folio })}
+                        className="w-full rounded-lg border border-amber-200 bg-amber-50/40 px-2.5 py-2 text-left text-xs transition-colors hover:bg-amber-50"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-stone-900 truncate">{q.folio}</span>
+                          <span className="shrink-0 font-semibold text-amber-800">
+                            −{Math.round((q.discountPercent ?? 0) * 1000) / 10}%
+                          </span>
+                        </div>
+                        <p className="truncate text-stone-500 mt-0.5">
+                          {q.clientName}
+                          {q.discountApprovalRequestedBy ? ` · ${q.discountApprovalRequestedBy}` : ''}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           {(expiringQuotes.expired.length > 0 || expiringQuotes.expiringSoon.length > 0) && (
             <Card>

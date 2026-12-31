@@ -11,6 +11,7 @@ import { statusLogCreate } from '@/lib/server/status-log';
 import { getAuthUser } from '@/lib/server/auth';
 import { recordAudit } from '@/lib/server/audit';
 import { isQuoteExpired, sentStamp } from '@/lib/quote-expiry';
+import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 import { formatBusinessDate } from '@/lib/business-time';
 
 type Params = { params: Promise<{ id: string }> };
@@ -78,6 +79,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
               status: true,
               sentAt: true,
               validUntil: true,
+              discountApproval: true,
               productionStartedAt: true,
               productionFinishedAt: true,
               includesInstallation: true,
@@ -201,6 +203,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       if (
+        (body.status === 'ENVIADA' || body.status === 'ACEPTADA') &&
+        !current.orderCode &&
+        isDiscountApprovalBlocked(current)
+      ) {
+        return NextResponse.json(
+          { error: discountBlockMessage(current), code: 'DISCOUNT_APPROVAL_REQUIRED' },
+          { status: 409 }
+        );
+      }
+      if (
         body.status === 'ACEPTADA' &&
         !current.orderCode &&
         !isRenewing &&
@@ -296,7 +308,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
     // Editar nunca cambia en silencio lo ya cotizado: se conservan los precios guardados salvo que
     // la pantalla pida expresamente recotizar con el catálogo de hoy
     const pricing = input.pricing === 'current' ? 'current' : 'keep';
-    const quotation = await updateQuotationFromInput(id, { ...input, pricing });
+    const actor = await getAuthUser(req);
+    const quotation = await updateQuotationFromInput(id, { ...input, pricing }, actor);
     if (refs.kind === 'MAQUILA' && input.maquilaPieces?.length && input.cutPlanConfig) {
       await persistAppliedCutPlan(id, input.cutPlanConfig);
     }

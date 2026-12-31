@@ -5,7 +5,7 @@ import { furnitureInclude, getSettings } from '@/lib/server/queries';
 import { sanitizeNums } from '@/lib/num';
 import { effectiveCostPerM2 } from '@/lib/pricing';
 
-const SETTINGS_NUM_KEYS = ['saleFactor', 'ivaRate', 'distributorDiscount', 'laborPerUnit', 'countertopMultipleM', 'countertopFactor', 'wasteFactorStandard', 'wasteFactorMaderado', 'cutCostPerPass', 'edgeBandServiceCostMl', 'avgCutsPerSheet', 'deliveryDaysCocina', 'deliveryDaysMaquila'];
+const SETTINGS_NUM_KEYS = ['saleFactor', 'ivaRate', 'distributorDiscount', 'maxTiendaDiscountPercent', 'laborPerUnit', 'countertopMultipleM', 'countertopFactor', 'wasteFactorStandard', 'wasteFactorMaderado', 'cutCostPerPass', 'edgeBandServiceCostMl', 'avgCutsPerSheet', 'deliveryDaysCocina', 'deliveryDaysMaquila'];
 const MATERIAL_NUM_KEYS = ['costPerM2', 'costPerMl', 'edgeBandCostMl', 'sheetWidth', 'sheetLength', 'sheetCost'];
 const HARDWARE_NUM_KEYS = ['unitCost'];
 const PIECE_NUM_KEYS = ['length', 'width'];

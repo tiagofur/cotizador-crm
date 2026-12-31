@@ -20,6 +20,7 @@ import {
   statusOptions,
 } from '@/lib/quotation-status';
 import { getQuoteExpiry } from '@/lib/quote-expiry';
+import { discountBlockMessage, isDiscountApprovalBlocked } from '@/lib/discount-rules';
 import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
 import { billableTotal } from '@/lib/payments';
@@ -220,6 +221,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const [sourceFilter, setSourceFilter] = useState<'ALL' | 'TIENDA' | 'PORTAL' | 'DISTRIBUIDOR'>('ALL');
   const [onlyOverdueDelivery, setOnlyOverdueDelivery] = useState(false);
   const [onlyPendingBalance, setOnlyPendingBalance] = useState(false);
+  const [onlyDiscountApproval, setOnlyDiscountApproval] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recientes');
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -307,6 +309,10 @@ export default function QuotesTab({ onNavigate }: TabProps) {
     () => pedidos.filter((qt) => qt.status !== 'CANCELADA' && (qt.summary?.balance ?? 0) > 0.005).length,
     [pedidos]
   );
+  const pendingDiscountCount = useMemo(
+    () => quotations.filter((qt) => qt.discountApproval === 'PENDIENTE').length,
+    [quotations]
+  );
 
   const filtered = useMemo(() => {
     const q = norm(search.trim());
@@ -315,6 +321,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       if (kindFilter !== 'ALL' && qt.kind !== kindFilter) return false;
       if (sourceFilter !== 'ALL' && qt.source !== sourceFilter) return false;
       if (onlyOverdueDelivery && !isRowOverdue(qt)) return false;
+      if (onlyDiscountApproval && qt.discountApproval !== 'PENDIENTE') return false;
       if (
         onlyPendingBalance &&
         view === 'pedidos' &&
@@ -351,6 +358,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
     sourceFilter,
     onlyOverdueDelivery,
     onlyPendingBalance,
+    onlyDiscountApproval,
     view,
     sortBy,
   ]);
@@ -361,6 +369,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       if (kindFilter !== 'ALL' && qt.kind !== kindFilter) return false;
       if (sourceFilter !== 'ALL' && qt.source !== sourceFilter) return false;
       if (onlyOverdueDelivery && !isRowOverdue(qt)) return false;
+      if (onlyDiscountApproval && qt.discountApproval !== 'PENDIENTE') return false;
       return matchesSearch(qt, q);
     });
   }, [quotations, search, kindFilter, sourceFilter, onlyOverdueDelivery]);
@@ -683,6 +692,22 @@ export default function QuotesTab({ onNavigate }: TabProps) {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && pendingDiscountCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyDiscountApproval((v) => !v)}
+                  aria-pressed={onlyDiscountApproval}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    onlyDiscountApproval
+                      ? 'border-amber-300 bg-amber-100 text-amber-900'
+                      : 'border-stone-200 bg-white text-stone-600 hover:bg-amber-50 hover:text-amber-800'
+                  )}
+                >
+                  <AlertTriangle className="h-3 w-3" aria-hidden />
+                  Desc. por aprobar ({pendingDiscountCount})
+                </button>
+              )}
               {overdueDeliveryCount > 0 && (
                 <button
                   type="button"
@@ -778,11 +803,14 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                 const statusOpts = statusOptions(qt);
                 const expiry = getQuoteExpiry(qt);
                 const expired = expiry.state === 'EXPIRED';
+                const discountBlocked = isDiscountApprovalBlocked(qt);
                 const noConvierte = qt.orderCode
                   ? null
-                  : expired
-                    ? 'Cotización vencida: renueva su vigencia antes de convertirla en pedido'
-                    : conversionProblem(qt);
+                  : discountBlocked
+                    ? discountBlockMessage(qt)
+                    : expired
+                      ? 'Cotización vencida: renueva su vigencia antes de convertirla en pedido'
+                      : conversionProblem(qt);
                 const sum = qt.summary;
                 return (
                   <TableRow key={qt.id} className="border-b border-stone-100 hover:bg-stone-50/60">
@@ -798,6 +826,16 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                       {qt.orderCode && (
                         <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
                           {qt.orderCode}
+                        </span>
+                      )}
+                      {!qt.orderCode && qt.discountApproval === 'PENDIENTE' && (
+                        <span className="mt-0.5 inline-flex items-center rounded bg-amber-100 border border-amber-300 px-1.5 py-px text-[10px] font-semibold text-amber-900">
+                          Desc. pendiente
+                        </span>
+                      )}
+                      {!qt.orderCode && qt.discountApproval === 'RECHAZADO' && (
+                        <span className="mt-0.5 inline-flex items-center rounded bg-rose-100 border border-rose-200 px-1.5 py-px text-[10px] font-semibold text-rose-700">
+                          Desc. rechazado
                         </span>
                       )}
                       {!qt.orderCode && expiry.state === 'EXPIRED' && (
@@ -1077,11 +1115,17 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                               Enviar por WhatsApp
                             </DropdownMenuItem>
                           )}
-                          <DropdownMenuItem onSelect={() => openPdf(qt.id, true)}>
+                          <DropdownMenuItem
+                            disabled={discountBlocked}
+                            onSelect={() => openPdf(qt.id, true)}
+                          >
                             <FileText className="text-amber-600" aria-hidden />
                             PDF con precios
                           </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => openPdf(qt.id, false)}>
+                          <DropdownMenuItem
+                            disabled={discountBlocked}
+                            onSelect={() => openPdf(qt.id, false)}
+                          >
                             <FileText className="text-stone-400" aria-hidden />
                             {qt.kind === 'MAQUILA'
                               ? qt.maquilaPieces.length > 0

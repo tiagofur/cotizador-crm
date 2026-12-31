@@ -53,6 +53,13 @@ export async function PUT(req: NextRequest) {
           1,
           'El descuento de distribuidor (en decimal; 35% = 0.35)'
         ),
+        maxTiendaDiscountPercent: numberIn(
+          body,
+          'maxTiendaDiscountPercent',
+          0,
+          0.9,
+          'El tope de descuento de tienda (en decimal; 10% = 0.10)'
+        ),
         laborPerUnit: numberIn(body, 'laborPerUnit', 0, 1000000, 'La mano de obra por unidad'),
         countertopMultipleM: numberIn(body, 'countertopMultipleM', 0.01, 100, 'El múltiplo de cubierta'),
         countertopFactor: numberIn(body, 'countertopFactor', 0.01, 100, 'El multiplicador de cubierta'),

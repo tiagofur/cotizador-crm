@@ -125,7 +125,9 @@ model Settings {
   companyAddress        String?   @default("Boca de Tomates 233, Las Juntas · 48291 Puerto Vallarta, Jal.")
   saleFactor            Float     @default(7.5)
   ivaRate               Float     @default(0.16)
-  distributorDiscount   Float     @default(0.35)
+  distributorDiscount      Float     @default(0.35)
+  /// Tope de descuento comercial (0..0.9) que un usuario TIENDA puede aplicar sin aprobación de ADMIN
+  maxTiendaDiscountPercent Float     @default(0.1)
   laborPerUnit          Float     @default(0)
   countertopMultipleM   Float     @default(1.2)
   countertopFactor      Float     @default(4)
@@ -282,6 +284,14 @@ model Quotation {
   factorSnapshot        Float                @default(6.7)
   laborSnapshot         Float                @default(0)
   distributorSnapshot   Float?
+  /// Descuento comercial general (decimal 0..0.9; distinto al precio distribuidor)
+  discountPercent             Float     @default(0)
+  /// Aprobación de descuento: null | PENDIENTE | APROBADO | RECHAZADO
+  discountApproval            String?
+  discountApprovalRequestedBy String?
+  discountApprovalBy          String?
+  discountApprovalAt          DateTime?
+  discountApprovalNote        String?
   /// Revisión actual del documento (pedidos incrementan al editarse)
   rev                   Int                  @default(1)
   revisions             QuotationRevision[]

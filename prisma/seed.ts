@@ -10,6 +10,7 @@ interface SeedData {
   settings: {
     saleFactor: number; ivaRate: number; distributorDiscount: number; laborPerUnit: number;
     countertopMultipleM: number; countertopFactor: number; currency: string; companyName: string;
+    wasteFactorStandard?: number; wasteFactorMaderado?: number;
   };
   materials: Array<{
     name: string; type: string; costPerM2: number | null; costPerMl?: number | null;
@@ -20,9 +21,14 @@ interface SeedData {
   hardware: Array<{ name: string; unit: string; unitCost: number; active: boolean; notes: string | null }>;
   furniture: Array<{
     order: number; code: string; name: string; category: string; width: number; height: number;
-    depth: number; appliesCountertop: boolean; countertopWidthM: number; imageUrl: string | null;
-    notes: string | null;
-    pieces: Array<{ name: string; code: string | null; qty: number; length: number; width: number; materialName: string; grain: boolean; bandLong1: boolean; bandLong2: boolean; bandShort1: boolean; bandShort2: boolean; order: number }>;
+    depth: number; depthDeduction?: number; appliesCountertop: boolean; countertopWidthM: number;
+    imageUrl: string | null; notes: string | null;
+    pieces: Array<{
+      name: string; code: string | null; qty: number; length: number; width: number;
+      lengthFormula?: string | null; widthFormula?: string | null; isFront?: boolean;
+      materialName: string; grain: boolean; bandLong1: boolean; bandLong2: boolean;
+      bandShort1: boolean; bandShort2: boolean; order: number;
+    }>;
     hardware: Array<{ name: string; qty: number }>;
   }>;
   demoItems: Array<{ code: string; qty: number }>;
@@ -42,6 +48,7 @@ async function main() {
   await prisma.furnitureHardware.deleteMany();
   await prisma.piece.deleteMany();
   await prisma.furniture.deleteMany();
+  await prisma.furnitureLine.deleteMany();
   await prisma.hardware.deleteMany();
   await prisma.settings.deleteMany();
   await prisma.material.deleteMany();
@@ -90,10 +97,29 @@ async function main() {
       laborPerUnit: data.settings.laborPerUnit,
       countertopMultipleM: data.settings.countertopMultipleM,
       countertopFactor: data.settings.countertopFactor,
+      wasteFactorStandard: data.settings.wasteFactorStandard ?? 1.08,
+      wasteFactorMaderado: data.settings.wasteFactorMaderado ?? 1.08,
       currency: data.settings.currency,
       maderadoMaterialId: maderadoMat ? matMap.get(maderadoMat.name) : null,
     },
   });
+
+  // Perfiles de acabado base
+  const maderadoId = maderadoMat ? matMap.get(maderadoMat.name) ?? null : null;
+  await prisma.finishProfile.upsert({
+    where: { id: 'BLANCO' },
+    update: { name: 'Blanco', usePieceMaterials: true, active: true, order: 0 },
+    create: { id: 'BLANCO', name: 'Blanco', usePieceMaterials: true, active: true, order: 0 },
+  });
+  await prisma.finishProfile.upsert({
+    where: { id: 'MADERADO' },
+    update: { name: 'Maderado', usePieceMaterials: false, bodyMaterialId: maderadoId, frontMaterialId: maderadoId, active: true, order: 1 },
+    create: { id: 'MADERADO', name: 'Maderado', usePieceMaterials: false, bodyMaterialId: maderadoId, frontMaterialId: maderadoId, active: true, order: 1 },
+  });
+
+  const lineNames = ['Cocinas', 'Closets', 'Lavamanos', 'Muebles de TV', 'Recámaras'];
+  const lines = await Promise.all(lineNames.map((name, order) => prisma.furnitureLine.create({ data: { name, order } })));
+  const cocinasId = lines[0].id;
 
   console.log(`Creando ${data.furniture.length} muebles con despieces...`);
   const furnMap = new Map<string, { id: string; like: FurnitureLike }>();
@@ -103,9 +129,11 @@ async function main() {
         code: f.code,
         name: f.name,
         category: f.category,
+        lineId: cocinasId,
         width: f.width,
         height: f.height,
         depth: f.depth,
+        depthDeduction: f.depthDeduction ?? 0,
         appliesCountertop: f.appliesCountertop,
         countertopWidthM: f.countertopWidthM,
         order: f.order,
@@ -122,6 +150,9 @@ async function main() {
           qty: p.qty,
           length: p.length,
           width: p.width,
+          lengthFormula: p.lengthFormula ?? null,
+          widthFormula: p.widthFormula ?? null,
+          isFront: p.isFront ?? p.materialName === 'VESTO NOUGAT',
           materialId: matMap.get(p.materialName) ?? null,
           grain: p.grain,
           bandLong1: p.bandLong1,

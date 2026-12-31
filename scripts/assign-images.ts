@@ -3,8 +3,32 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-// Orden importa: los patrones más específicos primero
+// Orden importa: los patrones más específicos primero (nuevos y heredados)
 const rules: Array<[RegExp, string]> = [
+  // Códigos nuevos
+  [/^AEC-/, '/uploads/furniture/ala-rin.png'],
+  [/^A1P-/, '/uploads/furniture/ala-1pu.png'],
+  [/^A2P-/, '/uploads/furniture/ala-2pu.png'],
+  [/^ABA-/, '/uploads/furniture/ala-bas.png'],
+  [/^ANI-/, '/uploads/furniture/ala-nic.png'],
+  [/^AMI-/, '/uploads/furniture/ala-mic.png'],
+  [/^BEC-/, '/uploads/furniture/gab-rin.png'],
+  [/^B1P-/, '/uploads/furniture/gab-1pu.png'],
+  [/^BCP-(40|50|60)/, '/uploads/furniture/gab-1pu.png'],
+  [/^BCP-(70|80|90)/, '/uploads/furniture/gab-2pu.png'],
+  [/^B2P-/, '/uploads/furniture/gab-2pu.png'],
+  [/^B3C-/, '/uploads/furniture/gab-3ca.png'],
+  [/^B1C-/, '/uploads/furniture/gab-3ca.png'],
+  [/^BMI-/, '/uploads/furniture/gab-nic.png'],
+  [/^BNI-/, '/uploads/furniture/gab-nic.png'],
+  [/^BNT-/, '/uploads/furniture/gab-nic.png'],
+  [/^BT1P-/, '/uploads/furniture/tar.png'],
+  [/^BT2P-/, '/uploads/furniture/tar.png'],
+  [/^HOR-/, '/uploads/furniture/des-hor.png'],
+  [/^DNI-/, '/uploads/furniture/des-nic.png'],
+  [/^D1P-/, '/uploads/furniture/des-1pu.png'],
+  [/^D2P-/, '/uploads/furniture/des-2pu.png'],
+  // Códigos heredados
   [/^ALA-RIN/, '/uploads/furniture/ala-rin.png'],
   [/^ALA-1PU/, '/uploads/furniture/ala-1pu.png'],
   [/^ALA-2PU/, '/uploads/furniture/ala-2pu.png'],

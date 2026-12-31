@@ -414,6 +414,42 @@ async function runSyncAutoTasks(now: Date): Promise<SyncAutoTasksResult> {
     }
   }
 
+  // 8. MEASURE: scheduled Measurement site visits
+  if (settings.taskRuleMeasure) {
+    const visits = await db.measurement.findMany({
+      where: {
+        status: 'PROGRAMADA',
+        scheduledDate: { not: null },
+      },
+      select: {
+        id: true,
+        title: true,
+        address: true,
+        scheduledDate: true,
+        clientId: true,
+        client: { select: { name: true, owner: ownerSelect } },
+      },
+    });
+
+    for (const v of visits) {
+      if (!v.scheduledDate || v.scheduledDate < sinceDay) continue;
+      const owner = resolveOwner(v.client.owner, defaultUser);
+      const autoKey = `auto:measure:${v.id}`;
+      desiredMap.set(autoKey, {
+        autoKey,
+        title: `Levantamiento: ${v.title}`,
+        description: `Visita de medición en obra para ${v.client.name}${v.address ? ` (${v.address})` : ''}.`,
+        type: 'VISITA',
+        priority: v.scheduledDate < today ? 'ALTA' : 'MEDIA',
+        dueDate: v.scheduledDate,
+        assigneeId: owner?.id ?? null,
+        assigneeName: owner?.name ?? null,
+        clientId: v.clientId,
+        quotationId: null,
+      });
+    }
+  }
+
   // Reconcile against existing auto tasks
   const existingRows = await db.task.findMany({
     where: { autoKey: { not: null } },

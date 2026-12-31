@@ -184,6 +184,14 @@ jobs:
           DATABASE_URL=file:/tmp/ci-mcp.db bun scripts/e2e-mcp-tools.ts
           rm -f /tmp/ci-mcp.db /tmp/ci-mcp.db-shm /tmp/ci-mcp.db-wal
 
+      - name: E2E de mediciones, instalaciones y uploads seguros
+        run: |
+          rm -f /tmp/ci-install.db /tmp/ci-install.db-shm /tmp/ci-install.db-wal
+          DATABASE_URL=file:/tmp/ci-install.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-install.db bun scripts/e2e-installation-board.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-install.db bun scripts/e2e-installation-board.ts
+          rm -f /tmp/ci-install.db /tmp/ci-install.db-shm /tmp/ci-install.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts
 

@@ -41,6 +41,8 @@ export async function getCalendarData(params: {
     payments,
     deliveries,
     warrantyCases,
+    measurements,
+    installations,
   ] = await Promise.all([
     db.settings.findUnique({
       where: { id: 'default' },
@@ -216,6 +218,45 @@ export async function getCalendarData(params: {
         scheduledFor: true,
         scheduleNote: true,
         quotationId: true,
+        quotation: {
+          select: {
+            folio: true,
+            orderCode: true,
+            clientId: true,
+            clientName: true,
+          },
+        },
+      },
+    }),
+    db.measurement.findMany({
+      where: {
+        scheduledDate: { not: null },
+        status: { not: 'CANCELADA' },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        title: true,
+        address: true,
+        scheduledDate: true,
+        scheduledTime: true,
+        assigneeName: true,
+        status: true,
+        client: { select: { name: true, company: true } },
+      },
+    }),
+    db.installation.findMany({
+      where: {
+        scheduledDate: { not: null },
+        status: { not: 'CANCELADA' },
+      },
+      select: {
+        id: true,
+        quotationId: true,
+        scheduledDate: true,
+        scheduledTime: true,
+        crew: true,
+        status: true,
         quotation: {
           select: {
             folio: true,
@@ -469,6 +510,57 @@ export async function getCalendarData(params: {
       quotationId: wc.quotationId,
       quotationCode: code,
       caseId: wc.id,
+    });
+  }
+
+  // 10. LEVANTAMIENTO: scheduled Measurement site visits
+  for (const m of measurements) {
+    if (!m.scheduledDate) continue;
+    const done = m.status === 'REALIZADA';
+    allEvents.push({
+      id: `med-${m.id}`,
+      kind: 'LEVANTAMIENTO',
+      date: m.scheduledDate,
+      time: m.scheduledTime ?? null,
+      title: m.title,
+      subtitle: [m.client.company || m.client.name, m.address, m.assigneeName ? `Resp: ${m.assigneeName}` : null]
+        .filter(Boolean)
+        .join(' · '),
+      meta: done ? 'Realizada' : 'Programada',
+      overdue: !done && m.scheduledDate < today,
+      completed: done,
+      assigneeId: null,
+      assigneeName: m.assigneeName,
+      taskId: null,
+      clientId: m.clientId,
+      quotationId: null,
+      quotationCode: null,
+      caseId: null,
+    });
+  }
+
+  // 11. INSTALACION: scheduled kitchen installations
+  for (const inst of installations) {
+    if (!inst.scheduledDate) continue;
+    const done = inst.status === 'COMPLETADA';
+    const code = inst.quotation.orderCode ?? inst.quotation.folio;
+    allEvents.push({
+      id: `inst-${inst.id}`,
+      kind: 'INSTALACION',
+      date: inst.scheduledDate,
+      time: inst.scheduledTime ?? null,
+      title: `${code} · ${inst.quotation.clientName}`,
+      subtitle: inst.crew ? `Cuadrilla: ${inst.crew}` : 'Instalación programada',
+      meta: done ? 'Completada' : inst.status,
+      overdue: !done && inst.scheduledDate < today,
+      completed: done,
+      assigneeId: null,
+      assigneeName: inst.crew,
+      taskId: null,
+      clientId: inst.quotation.clientId,
+      quotationId: inst.quotationId,
+      quotationCode: code,
+      caseId: null,
     });
   }
 

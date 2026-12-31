@@ -161,6 +161,7 @@ model Settings {
   taskRuleDistributorApproval Boolean   @default(true)
   taskRulePaymentDue          Boolean   @default(true)
   taskRuleWarrantyOpen        Boolean   @default(true)
+  taskRuleMeasure             Boolean   @default(true)
   taskDraftDays               Int       @default(3)
   taskExpiringDays            Int       @default(3)
   taskDefaultUserId           String?
@@ -200,6 +201,7 @@ model Client {
   ownerId         String?
   owner           User?         @relation("ClientOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   tasks           Task[]
+  measurements    Measurement[]
   quotations      Quotation[]
   interactions    Interaction[]
   /// Cuenta del portal del cliente (1:1; solo para clientes con acceso al portal)
@@ -392,7 +394,8 @@ model Quotation {
   cases                   WarrantyCase[]
   internalNotes           Note[]
   tasks                   Task[]
-  createdAt             DateTime             @default(now())
+  installation            Installation?
+  createdAt               DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
 
@@ -900,4 +903,76 @@ model OAuthGrant {
 
   @@index([userId, revokedAt])
   @@index([clientId])
+}
+
+/// Visita de levantamiento/medición en obra para un proyecto de cocina (#64)
+model Measurement {
+  id            String            @id @default(cuid())
+  clientId      String
+  client        Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  title         String
+  address       String?
+  /// Fecha programada YYYY-MM-DD (hora de México)
+  scheduledDate String?
+  /// Hora opcional HH:MM (24h)
+  scheduledTime String?
+  assigneeName  String?
+  /// PROGRAMADA | REALIZADA | CANCELADA
+  status        String            @default("PROGRAMADA")
+  notes         String?
+  /// JSON array de { url, caption?, kind? }
+  photosJson    String            @default("[]")
+  completedAt   DateTime?
+  createdById   String?
+  createdByName String?
+  items         MeasurementItem[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([clientId, status])
+  @@index([status, scheduledDate])
+}
+
+/// Zona o espacio medido durante un levantamiento en obra
+model MeasurementItem {
+  id            String      @id @default(cuid())
+  measurementId String
+  measurement   Measurement @relation(fields: [measurementId], references: [id], onDelete: Cascade)
+  zone          String
+  widthMm       Float?
+  heightMm      Float?
+  depthMm       Float?
+  notes         String?
+  photoUrl      String?
+  order         Int         @default(0)
+
+  @@index([measurementId, order])
+}
+
+/// Instalación programada de un pedido MUEBLE con fotos antes/después y firma (#64)
+model Installation {
+  id            String    @id @default(cuid())
+  quotationId   String    @unique
+  quotation     Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  /// Fecha programada YYYY-MM-DD (hora de México)
+  scheduledDate String?
+  /// Hora opcional HH:MM (24h)
+  scheduledTime String?
+  crew          String?
+  /// SIN_AGENDAR | AGENDADA | EN_PROGRESO | COMPLETADA | CANCELADA
+  status        String    @default("SIN_AGENDAR")
+  materials     String?
+  notes         String?
+  /// JSON array de { url, stage?: 'ANTES' | 'DESPUES', caption? }
+  photosJson    String    @default("[]")
+  signatureUrl  String?
+  signedBy      String?
+  signedAt      DateTime?
+  completedAt   DateTime?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, scheduledDate])
 }

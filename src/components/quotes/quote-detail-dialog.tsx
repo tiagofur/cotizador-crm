@@ -65,6 +65,7 @@ import PaymentsPanel from '@/components/quotes/payments-panel';
 import DeliveriesPanel from '@/components/quotes/deliveries-panel';
 import CasesPanel from '@/components/quotes/cases-panel';
 import ProductionInstallCard from '@/components/quotes/production-install-card';
+import { InstallationSection } from '@/components/crm/installation-section';
 import { QuotationNotes } from '@/components/notes/quotation-notes';
 
 const STATUS_DOT: Record<QuotationStatus, string> = {
@@ -465,6 +466,13 @@ export default function QuoteDetailDialog({
 
       {/* Seguimiento de producción e instalación (solo pedidos) */}
       {qt.orderCode && <ProductionInstallCard qt={qt} />}
+      {qt.orderCode && qt.kind === 'MUEBLE' && qt.source !== 'DISTRIBUIDOR' && qt.status !== 'CANCELADA' && (
+        <InstallationSection
+          quotationId={qt.id}
+          orderCode={qt.orderCode}
+          clientName={qt.clientName}
+        />
+      )}
 
       {/* Despiece del cliente (maquila) */}
       {qt.kind === 'MAQUILA' && !!qt.maquilaPieces?.length && (

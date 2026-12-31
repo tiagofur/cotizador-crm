@@ -96,6 +96,39 @@ export function normalizeCutPlanConfig(input: Partial<CutPlanConfig> = {}): CutP
   };
 }
 
+export interface CutSettingsLike {
+  sawKerfMm?: number | null;
+  trimMarginMm?: number | null;
+  edgeBandThicknessMm?: number | null;
+  minRemnantWidthMm?: number | null;
+  minRemnantLengthMm?: number | null;
+}
+
+export interface CutPlanConfigOverrides {
+  sawKerfMm?: number;
+  trimMarginMm?: number;
+  deductEdgeBand?: boolean;
+  edgeBandThicknessMm?: number;
+  allowRotationNoGrain?: boolean;
+  minRemnantWidthMm?: number;
+  minRemnantLengthMm?: number;
+}
+
+export function cutPlanConfigFromSettings(
+  settings: CutSettingsLike | null | undefined,
+  overrides: CutPlanConfigOverrides = {}
+): CutPlanConfig {
+  return normalizeCutPlanConfig({
+    sawKerfMm: overrides.sawKerfMm ?? settings?.sawKerfMm ?? DEFAULT_CUT_PLAN_CONFIG.sawKerfMm,
+    trim: defaultTrim(overrides.trimMarginMm ?? settings?.trimMarginMm ?? DEFAULT_CUT_PLAN_CONFIG.trim.topMm),
+    deductEdgeBand: overrides.deductEdgeBand ?? DEFAULT_CUT_PLAN_CONFIG.deductEdgeBand,
+    edgeBandThicknessMm: overrides.edgeBandThicknessMm ?? settings?.edgeBandThicknessMm ?? DEFAULT_CUT_PLAN_CONFIG.edgeBandThicknessMm,
+    allowRotationNoGrain: overrides.allowRotationNoGrain ?? DEFAULT_CUT_PLAN_CONFIG.allowRotationNoGrain,
+    minRemnantWidthMm: overrides.minRemnantWidthMm ?? settings?.minRemnantWidthMm ?? DEFAULT_CUT_PLAN_CONFIG.minRemnantWidthMm,
+    minRemnantLengthMm: overrides.minRemnantLengthMm ?? settings?.minRemnantLengthMm ?? DEFAULT_CUT_PLAN_CONFIG.minRemnantLengthMm,
+  });
+}
+
 export function defaultTrim(marginMm: number): CutTrimMargins {
   const m = Math.max(0, marginMm);
   return { topMm: m, bottomMm: m, leftMm: m, rightMm: m };

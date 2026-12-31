@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getAuthUser, requireRole } from '@/lib/server/auth';
+import { billableTotal } from '@/lib/payments';
 import { isUniqueViolation, paymentSummary } from '@/lib/server/payments';
 import { parseDeliveryDate } from '@/lib/server/queries';
 
@@ -40,7 +41,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'Este cobro ya fue revertido' }, { status: 409 });
   }
 
-  const q = await db.quotation.findUniqueOrThrow({ where: { id }, select: { totalWithIva: true } });
+  const q = await db.quotation.findUniqueOrThrow({
+    where: { id },
+    select: { applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true },
+  });
+  const orderTotal = billableTotal(q);
   const user = await getAuthUser(req);
   try {
     const reversal = await db.payment.create({
@@ -57,7 +62,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         createdByName: user?.name ?? null,
       },
     });
-    return NextResponse.json({ payment: reversal, summary: await paymentSummary(id, q.totalWithIva) }, { status: 201 });
+    return NextResponse.json({ payment: reversal, summary: await paymentSummary(id, orderTotal) }, { status: 201 });
   } catch (e) {
     // Dos reversas simultáneas del mismo cobro: la clave única deja pasar solo una
     if (isUniqueViolation(e)) return NextResponse.json({ error: 'Este cobro ya fue revertido' }, { status: 409 });

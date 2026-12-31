@@ -33,25 +33,42 @@ export async function GET(req: NextRequest) {
   };
   const rows = await db.payment.findMany({
     where: { ...(from || to ? { paidAt } : {}), ...(clientId ? { quotation: { clientId } } : {}) },
-    include: { quotation: { select: { folio: true, orderCode: true, clientId: true, clientName: true } } },
+    include: {
+      quotation: {
+        select: {
+          folio: true,
+          orderCode: true,
+          source: true,
+          clientId: true,
+          clientName: true,
+          client: { select: { name: true, company: true } },
+        },
+      },
+    },
     orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }],
   });
-  const movements = rows.map((p) => ({
-    id: p.id,
-    kind: p.kind,
-    amount: p.amount,
-    method: p.method,
-    paidAt: p.paidAt.toISOString(),
-    reference: p.reference,
-    note: p.note,
-    reason: p.reason,
-    createdByName: p.createdByName,
-    quotationId: p.quotationId,
-    folio: p.quotation.folio,
-    orderCode: p.quotation.orderCode,
-    clientId: p.quotation.clientId,
-    clientName: p.quotation.clientName,
-  }));
+  const movements = rows.map((p) => {
+    const payerName =
+      p.quotation.source === 'DISTRIBUIDOR' && p.quotation.client
+        ? (p.quotation.client.company || p.quotation.client.name)
+        : p.quotation.clientName;
+    return {
+      id: p.id,
+      kind: p.kind,
+      amount: p.amount,
+      method: p.method,
+      paidAt: p.paidAt.toISOString(),
+      reference: p.reference,
+      note: p.note,
+      reason: p.reason,
+      createdByName: p.createdByName,
+      quotationId: p.quotationId,
+      folio: p.quotation.folio,
+      orderCode: p.quotation.orderCode,
+      clientId: p.quotation.clientId,
+      clientName: payerName,
+    };
+  });
   const report = buildPaymentReport(movements);
   const filters = { from, to, clientId };
 

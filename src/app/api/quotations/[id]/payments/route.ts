@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
-import { paymentInputProblem } from '@/lib/payments';
+import { billableTotal, paymentInputProblem } from '@/lib/payments';
 import { isUniqueViolation, listPayments, paymentSummary } from '@/lib/server/payments';
 import { parseDeliveryDate } from '@/lib/server/queries';
 
@@ -13,9 +13,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
   const { id } = await params;
-  const q = await db.quotation.findUnique({ where: { id }, select: { totalWithIva: true, orderCode: true } });
+  const q = await db.quotation.findUnique({
+    where: { id },
+    select: { applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true, orderCode: true },
+  });
   if (!q) return NextResponse.json({ error: 'Pedido no encontrado' }, { status: 404 });
-  return NextResponse.json({ payments: await listPayments(id), summary: await paymentSummary(id, q.totalWithIva) });
+  return NextResponse.json({ payments: await listPayments(id), summary: await paymentSummary(id, billableTotal(q)) });
 }
 
 export async function POST(req: NextRequest, { params }: Params) {
@@ -40,9 +43,10 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const q = await db.quotation.findUnique({
     where: { id },
-    select: { id: true, totalWithIva: true, orderCode: true, status: true },
+    select: { id: true, applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true, orderCode: true, status: true },
   });
   if (!q) return NextResponse.json({ error: 'Pedido no encontrado' }, { status: 404 });
+  const orderTotal = billableTotal(q);
   if (!q.orderCode) {
     return NextResponse.json({ error: 'Solo un pedido recibe cobros: convierte la cotización en pedido primero' }, { status: 400 });
   }
@@ -57,7 +61,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (prior.quotationId !== id) {
         return NextResponse.json({ error: 'Esa clave de reintento ya se usó en otro pedido' }, { status: 409 });
       }
-      return NextResponse.json({ payment: prior, summary: await paymentSummary(id, q.totalWithIva), replay: true });
+      return NextResponse.json({ payment: prior, summary: await paymentSummary(id, orderTotal), replay: true });
     }
   }
 
@@ -81,13 +85,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         createdByName: user?.name ?? null,
       },
     });
-    return NextResponse.json({ payment, summary: await paymentSummary(id, q.totalWithIva) }, { status: 201 });
+    return NextResponse.json({ payment, summary: await paymentSummary(id, orderTotal) }, { status: 201 });
   } catch (e) {
     // Dos envíos simultáneos con la misma clave: gana uno; el otro recibe ese mismo cobro
     if (key && isUniqueViolation(e)) {
       const prior = await db.payment.findUnique({ where: { idempotencyKey: key } });
       if (prior && prior.quotationId === id) {
-        return NextResponse.json({ payment: prior, summary: await paymentSummary(id, q.totalWithIva), replay: true });
+        return NextResponse.json({ payment: prior, summary: await paymentSummary(id, orderTotal), replay: true });
       }
     }
     return NextResponse.json({ error: 'No se pudo registrar el cobro' }, { status: 500 });

@@ -6,8 +6,7 @@
 import { createHash } from 'node:crypto';
 import { db } from '@/lib/db';
 import {
-  defaultTrim,
-  normalizeCutPlanConfig,
+  cutPlanConfigFromSettings,
   optimizeCutPlan,
   type CutInputRow,
   type CutMaterialLike,
@@ -115,15 +114,7 @@ export function fingerprintRows(rows: CutInputRow[]): string {
 }
 
 export function configFromInput(settings: { sawKerfMm: number; trimMarginMm: number; edgeBandThicknessMm: number; minRemnantWidthMm: number; minRemnantLengthMm: number }, overrides: CutPlanConfigInput = {}): CutPlanConfig {
-  return normalizeCutPlanConfig({
-    sawKerfMm: overrides.sawKerfMm ?? settings.sawKerfMm,
-    trim: defaultTrim(overrides.trimMarginMm ?? settings.trimMarginMm),
-    deductEdgeBand: overrides.deductEdgeBand ?? true,
-    edgeBandThicknessMm: overrides.edgeBandThicknessMm ?? settings.edgeBandThicknessMm,
-    allowRotationNoGrain: overrides.allowRotationNoGrain ?? true,
-    minRemnantWidthMm: overrides.minRemnantWidthMm ?? settings.minRemnantWidthMm,
-    minRemnantLengthMm: overrides.minRemnantLengthMm ?? settings.minRemnantLengthMm,
-  });
+  return cutPlanConfigFromSettings(settings, overrides);
 }
 
 export function toCutPlanDTO(row: CutPlanRow): CutPlanDTO {
@@ -168,6 +159,40 @@ export async function generateCutPlan(quotationId: string, overrides: CutPlanCon
     },
   });
   return toCutPlanDTO(plan);
+}
+
+/** Genera y persiste un plan de corte como APLICADO (sin modificar líneas ni totales del documento).
+ *  Pensado para guardar una maquila que ya fue optimizada y convertida a tableros completos en el cliente. */
+export async function persistAppliedCutPlan(quotationId: string, overrides: CutPlanConfigInput = {}): Promise<CutPlanDTO | null> {
+  const { rows } = await buildCutInputRows(quotationId);
+  if (!rows.length) return null;
+  const settings = await getSettings();
+  const config = configFromInput(settings, overrides);
+  const result = optimizeCutPlan(rows, config);
+  if (result.totals.sheets <= 0) return null;
+  const fingerprint = fingerprintRows(rows);
+  const created = await db.$transaction(async (tx) => {
+    const last = await tx.cutPlan.findFirst({ where: { quotationId }, orderBy: { version: 'desc' } });
+    await tx.cutPlan.updateMany({
+      where: { quotationId, status: 'APLICADO' },
+      data: { status: 'BORRADOR', appliedAt: null },
+    });
+    return tx.cutPlan.create({
+      data: {
+        quotationId,
+        version: (last?.version ?? 0) + 1,
+        status: 'APLICADO',
+        configJson: JSON.stringify(config),
+        planJson: JSON.stringify(result),
+        fingerprint,
+        sheetsTotal: result.totals.sheets,
+        passesTotal: result.totals.passes,
+        wastePercent: result.totals.wastePercent,
+        appliedAt: new Date(),
+      },
+    });
+  });
+  return toCutPlanDTO(created);
 }
 
 /** Estado del plan respecto al despiece vivo (obsolescencia) + herrajes para la lista de compras */
@@ -294,7 +319,7 @@ export async function applyCutPlan(quotationId: string, planId: string): Promise
 
   // El plan de una cocina es informativo (lista de compras); solo maquila cambia el documento
   if (!esMaquila) {
-    throw new CutPlanError('El plan de una cocina es informativo (qué comprar) y no se aplica al documento', 400);
+    throw new CutPlanError('El plan de muebles es informativo (qué comprar) y no se aplica al documento', 400);
   }
 
   {

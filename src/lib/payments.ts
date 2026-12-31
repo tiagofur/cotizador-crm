@@ -32,6 +32,16 @@ export interface PaymentSummary {
   status: 'SIN_COBROS' | 'PARCIAL' | 'PAGADO' | 'SALDO_A_FAVOR';
 }
 
+/** Total cobrable del pedido: precio distribuidor cuando aplica descuento o viene del portal. */
+export function billableTotal(q: {
+  applyDistributor?: boolean;
+  source?: string;
+  totalWithIva: number;
+  distributorTotal: number;
+}): number {
+  return q.applyDistributor || q.source === 'DISTRIBUIDOR' ? q.distributorTotal : q.totalWithIva;
+}
+
 /** Saldo del pedido. El sobrepago queda como saldo a favor, no se corta en cero. */
 export function summarizePayments(total: number, payments: PaymentLike[]): PaymentSummary {
   const t = round2(total);

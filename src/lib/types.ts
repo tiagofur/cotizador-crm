@@ -382,6 +382,29 @@ export interface QuotationRevisionDTO {
   createdAt: string;
 }
 
+export interface QuotationStatusLogDTO {
+  id: string;
+  fromStatus: string | null;
+  toStatus: QuotationStatus;
+  reason: string | null;
+  byName: string | null;
+  createdAt: string;
+}
+
+export interface QuotationOperationalSummary {
+  paidNet: number;
+  balance: number;
+  paymentStatus: 'SIN_PAGOS' | 'PARCIAL' | 'PAGADO';
+  overdueAmount: number;
+  hasOverdueDue: boolean;
+  deliveryStatus: 'SIN_ENTREGAS' | 'PARCIAL' | 'COMPLETA';
+  deliveredQty: number;
+  orderedQty: number;
+  openCasesCount: number;
+  installationStatus: 'NO_APLICA' | 'PENDIENTE_AGENDAR' | 'AGENDADA' | 'INSTALADA';
+  installationScheduledAt: string | null;
+}
+
 export interface QuotationDTO {
   id: string;
   folio: string;
@@ -399,6 +422,14 @@ export interface QuotationDTO {
   /** Código de pedido PED-YYYY-NNNN cuando ya se convirtió en venta */
   orderCode: string | null;
   clientId: string | null;
+  client?: {
+    id: string;
+    name: string;
+    company?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    stage?: string;
+  } | null;
   clientName: string;
   clientPhone: string | null;
   clientEmail: string | null;
@@ -448,10 +479,21 @@ export interface QuotationDTO {
   rejectReason?: string | null;
   cancelReason?: string | null;
   installedAt?: string | null;
+  // ----- Seguimiento de producción e instalación de fábrica -----
+  productionStartedAt?: string | null;
+  productionFinishedAt?: string | null;
+  includesInstallation?: boolean;
+  installationScheduledAt?: string | null;
+  installationCompletedAt?: string | null;
+  installerName?: string | null;
+  installationNotes?: string | null;
   items: QuotationItemDTO[];
   maquilaLines: MaquilaLineDTO[];
   maquilaPieces: MaquilaPieceDTO[];
   revisions?: QuotationRevisionDTO[];
+  statusLogs?: QuotationStatusLogDTO[];
+  /** Resumen operativo ligero (solo pedidos) calculado en el servidor */
+  summary?: QuotationOperationalSummary;
   createdAt: string;
   updatedAt: string;
 }
@@ -527,8 +569,8 @@ export interface PieceInput {
   qty: number;
   length: number;
   width: number;
-  lengthFormula: string | null;
-  widthFormula: string | null;
+  lengthFormula?: string | null;
+  widthFormula?: string | null;
   materialId: string | null;
   isFront: boolean;
   grain: boolean;
@@ -542,12 +584,11 @@ export interface FurnitureInput {
   code: string;
   name: string;
   category: string;
-  /** Línea de producto (nivel 1 del filtro); null en datos previos al backfill */
-  lineId: string | null;
+  lineId?: string | null;
   width: number;
   height: number;
   depth: number;
-  depthDeduction: number;
+  depthDeduction?: number;
   imageUrl?: string | null;
   notes?: string | null;
   appliesCountertop: boolean;
@@ -581,11 +622,19 @@ export interface QuotationInput {
   maquilaLines?: MaquilaLineInput[];
   /** Despiece del cliente: el servidor estima hojas/cortes y deriva las líneas de material */
   maquilaPieces?: MaquilaPieceInput[];
+  /** true cuando cutQty capturado es el real (p. ej. tras optimizar) */
+  cutsAreReal?: boolean;
+  /** false cuando la tienda ya fijó las hojas reales tras optimizar (solo modo despiece) */
+  sheetsEstimated?: boolean;
+  /** Configuración usada al optimizar en Maquila para persistir el CutPlan como APLICADO */
+  cutPlanConfig?: CutPlanConfigInput | null;
   cutQty?: number;
   cutCostPerPass?: number;
   edgeBandServiceCostMl?: number;
   /** Fecha estimada de entrega (ISO o yyyy-MM-dd); si se omite se aplica el plazo por tipo */
   estimatedDeliveryAt?: string | null;
+  /** true = venta directa de muebles con instalación a cargo de la fábrica */
+  includesInstallation?: boolean;
   /** Portal: marca los cortes como estimados y crea el documento como SOLICITUD */
   source?: 'TIENDA' | 'PORTAL';
   cutsEstimated?: boolean;

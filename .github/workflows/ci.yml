@@ -186,3 +186,38 @@ jobs:
 
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts
+
+  e2e-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias
+        run: bun install --frozen-lockfile
+
+      - name: Cache de Chromium (Playwright)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Instalar Chromium de Playwright
+        run: bunx playwright install chromium --with-deps
+
+      - name: Generar cliente de Prisma
+        run: bunx prisma generate
+
+      - name: Build standalone de producción
+        run: bun run build
+
+      - name: Suite E2E de navegador (API + Chromium)
+        run: bun run e2e

@@ -25,3 +25,15 @@ Antes de ejecutar scripts de base de datos, revisar su efecto y la base objetivo
 Las instrucciones operativas verificadas de respaldo, migración, acceso y controles se completarán en sus entregas correspondientes. No se publica aquí una receta de producción no comprobada ni se confunde un entorno de desarrollo con un despliegue seguro.
 
 El [worklog existente](worklog.md) se conserva como historia del desarrollo anterior. Para ejecutar y comprobar el estado actual, usar las issues y la documentación de `docs/`.
+
+## Pruebas E2E de navegador (Playwright)
+
+La suite de navegador levanta el servidor `standalone` en un puerto temporal (`3011` por defecto) contra una base SQLite aislada en `/tmp/nahu-e2e-*` (nunca lee ni modifica `db/custom.db`), ejecuta los flujos API y los recorridos reales en Chromium, y limpia sus archivos temporales al terminar:
+
+```bash
+bun run build && bun run e2e
+# o con npm:
+npm run e2e
+```
+
+Variables opcionales: `E2E_PORT=3012` para usar otro puerto y `E2E_HEADLESS=0` para ver el navegador en pantalla. La primera vez puede requerir `bunx playwright install chromium`.

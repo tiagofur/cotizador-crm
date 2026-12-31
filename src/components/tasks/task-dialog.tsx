@@ -250,8 +250,13 @@ export function TaskDialog({
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle className="text-base">
-            {mode === 'edit' ? 'Editar tarea' : 'Nueva tarea'}
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <span>{mode === 'edit' ? 'Editar tarea' : 'Nueva tarea'}</span>
+            {mode === 'edit' && loadedTask?.autoKey && (
+              <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-px text-[10px] font-medium text-indigo-700">
+                Auto
+              </span>
+            )}
           </DialogTitle>
           <DialogDescription>
             {mode === 'edit'

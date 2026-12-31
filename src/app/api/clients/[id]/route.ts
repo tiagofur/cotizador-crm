@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import { clientInclude, serializeClient, parseStage, parseKind, parseDateInput } from '@/lib/server/crm';
+import { moveAutoTasksToOwner } from '@/lib/server/tasks/auto';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -67,7 +68,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     if (body.lastContactAt !== undefined) data.lastContactAt = parseDateInput(body.lastContactAt, 'patch');
     if (body.nextFollowUpAt !== undefined) data.nextFollowUpAt = parseDateInput(body.nextFollowUpAt, 'patch');
+    let prevOwnerId: string | null | undefined;
     if (body.ownerId !== undefined) {
+      const prev = await db.client.findUnique({ where: { id }, select: { ownerId: true } });
+      prevOwnerId = prev?.ownerId;
       const raw = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
       if (!raw) {
         data.ownerId = null;
@@ -84,6 +88,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
 
     const client = await db.client.update({ where: { id }, data, include: clientInclude });
+    if (prevOwnerId !== undefined && prevOwnerId !== client.ownerId) {
+      await moveAutoTasksToOwner(client.id, client.ownerId);
+    }
     return NextResponse.json(serializeClient(client));
   } catch {
     return NextResponse.json({ error: 'Error al actualizar el cliente' }, { status: 400 });

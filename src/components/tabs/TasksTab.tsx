@@ -379,6 +379,11 @@ export default function TasksTab({ onNavigate }: TabProps) {
                       </button>
                       <TaskPriorityBadge priority={task.priority} />
                       <TaskTypeBadge type={task.type} />
+                      {task.autoKey && (
+                        <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-px text-[10px] font-medium text-indigo-700">
+                          Auto
+                        </span>
+                      )}
                       {task.notesCount > 0 && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700">
                           <MessageSquareText className="h-3 w-3" /> {task.notesCount}

@@ -153,6 +153,19 @@ model Settings {
   edgeBandThicknessMm   Float     @default(1)
   minRemnantWidthMm     Float     @default(400)
   minRemnantLengthMm    Float     @default(600)
+  // Motor de tareas automáticas (#60)
+  taskRuleFollowup            Boolean   @default(true)
+  taskRuleDraft               Boolean   @default(true)
+  taskRuleExpiring            Boolean   @default(true)
+  taskRulePortalRequest       Boolean   @default(true)
+  taskRuleDistributorApproval Boolean   @default(true)
+  taskRulePaymentDue          Boolean   @default(true)
+  taskRuleWarrantyOpen        Boolean   @default(true)
+  taskDraftDays               Int       @default(3)
+  taskExpiringDays            Int       @default(3)
+  taskDefaultUserId           String?
+  /// Día inicial YYYY-MM-DD para no inundar con historia vieja (lookback de 30 días al activar)
+  taskSinceDay                String?
 }
 
 // Perfil de acabado: define qué materiales usa el cuerpo y los frentes.
@@ -804,6 +817,8 @@ model Task {
   quotation     Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
   /// Clave estable opcional reservada para motor de tareas automáticas (#60)
   autoKey       String?        @unique
+  /// Quién cerró la tarea: USER | AUTO | null (respeta cancelaciones manuales en syncAutoTasks)
+  closedBy      String?
   completedAt   DateTime?
   items         TaskItem[]
   notes         Note[]

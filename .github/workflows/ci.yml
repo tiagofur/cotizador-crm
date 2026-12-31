@@ -144,5 +144,13 @@ jobs:
           TZ=UTC DATABASE_URL=file:/tmp/ci-tasks.db bun scripts/e2e-tasks.ts
           rm -f /tmp/ci-tasks.db /tmp/ci-tasks.db-shm /tmp/ci-tasks.db-wal
 
+      - name: E2E de motor de tareas automáticas
+        run: |
+          rm -f /tmp/ci-auto-tasks.db /tmp/ci-auto-tasks.db-shm /tmp/ci-auto-tasks.db-wal
+          DATABASE_URL=file:/tmp/ci-auto-tasks.db bunx prisma db push --skip-generate
+          DATABASE_URL=file:/tmp/ci-auto-tasks.db bun scripts/e2e-auto-tasks.ts
+          TZ=UTC DATABASE_URL=file:/tmp/ci-auto-tasks.db bun scripts/e2e-auto-tasks.ts
+          rm -f /tmp/ci-auto-tasks.db /tmp/ci-auto-tasks.db-shm /tmp/ci-auto-tasks.db-wal
+
       - name: E2E de garantías
         run: bun scripts/e2e-garantias.ts

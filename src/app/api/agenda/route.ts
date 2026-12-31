@@ -8,6 +8,7 @@ import { requireRole } from '@/lib/server/auth';
 import { dueSchedule, summarizePayments, todayDay } from '@/lib/payments';
 import { money } from '@/lib/format';
 import { internalDocumentsWhere } from '@/lib/server/distributors';
+import { syncAutoTasksQuietly } from '@/lib/server/tasks/auto';
 
 export type AgendaItemKind =
   | 'PRODUCCION'
@@ -42,6 +43,8 @@ function daysBetween(dayA: string, dayB: string): number {
 export async function GET(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
+
+  await syncAutoTasksQuietly();
 
   const includeCompleted = req.nextUrl.searchParams.get('includeCompleted') === '1';
   const today = todayDay();

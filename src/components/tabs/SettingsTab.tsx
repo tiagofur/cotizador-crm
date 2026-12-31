@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore } from '@/lib/store';
 import type { SettingsDTO } from '@/lib/types';
+import type { TaskPersonDTO } from '@/lib/tasks';
 import { toast } from 'sonner';
 import { money } from '@/lib/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { FinishProfilesCard } from '@/components/settings/finish-profiles-card';
 import { BackupManagementCard } from '@/components/settings/backup-management-card';
 import { UsersCard } from '@/components/settings/users-card';
@@ -35,6 +37,8 @@ import {
   Save,
   Loader2,
   Users,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 
 interface FormState {
@@ -64,6 +68,17 @@ interface FormState {
   deliveryDaysCocina: string;
   deliveryDaysMaquila: string;
   quoteValidDays: string;
+  taskRuleFollowup: boolean;
+  taskRuleDraft: boolean;
+  taskRuleExpiring: boolean;
+  taskRulePortalRequest: boolean;
+  taskRuleDistributorApproval: boolean;
+  taskRulePaymentDue: boolean;
+  taskRuleWarrantyOpen: boolean;
+  taskDraftDays: string;
+  taskExpiringDays: string;
+  taskDefaultUserId: string;
+  taskSinceDay: string;
 }
 
 function toForm(s: SettingsDTO): FormState {
@@ -94,6 +109,17 @@ function toForm(s: SettingsDTO): FormState {
     deliveryDaysCocina: String(s.deliveryDaysCocina ?? 30),
     deliveryDaysMaquila: String(s.deliveryDaysMaquila ?? 7),
     quoteValidDays: String(s.quoteValidDays ?? 15),
+    taskRuleFollowup: s.taskRuleFollowup ?? true,
+    taskRuleDraft: s.taskRuleDraft ?? true,
+    taskRuleExpiring: s.taskRuleExpiring ?? true,
+    taskRulePortalRequest: s.taskRulePortalRequest ?? true,
+    taskRuleDistributorApproval: s.taskRuleDistributorApproval ?? true,
+    taskRulePaymentDue: s.taskRulePaymentDue ?? true,
+    taskRuleWarrantyOpen: s.taskRuleWarrantyOpen ?? true,
+    taskDraftDays: String(s.taskDraftDays ?? 3),
+    taskExpiringDays: String(s.taskExpiringDays ?? 3),
+    taskDefaultUserId: s.taskDefaultUserId ?? '__auto__',
+    taskSinceDay: s.taskSinceDay ?? '',
   };
 }
 
@@ -132,14 +158,26 @@ export default function SettingsTab({ onNavigate }: TabProps) {
   void onNavigate;
   const catalog = useAppStore((s) => s.catalog);
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
+  const bumpTasksVersion = useAppStore((s) => s.bumpTasksVersion);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [people, setPeople] = useState<TaskPersonDTO[]>([]);
+  const [syncingTasks, setSyncingTasks] = useState(false);
 
   useEffect(() => {
     if (!catalog) return;
     // Inicializa solo la primera vez; conserva los edits del usuario si el catálogo se refresca
     setForm((prev) => prev ?? toForm(catalog.settings));
   }, [catalog]);
+
+  useEffect(() => {
+    fetch('/api/tasks/people', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.people)) setPeople(d.people);
+      })
+      .catch(() => {});
+  }, []);
 
   const boardMaterials = useMemo(
     () => (catalog ? catalog.materials.filter((m) => m.type === 'TABLERO' && m.active) : []),
@@ -181,6 +219,8 @@ export default function SettingsTab({ onNavigate }: TabProps) {
     const deliveryDaysCocina = parseNum(form.deliveryDaysCocina, 30);
     const deliveryDaysMaquila = parseNum(form.deliveryDaysMaquila, 7);
     const quoteValidDays = parseNum(form.quoteValidDays, 15);
+    const taskDraftDays = parseNum(form.taskDraftDays, 3);
+    const taskExpiringDays = parseNum(form.taskExpiringDays, 3);
 
     if (!(saleFactor > 0)) {
       toast.error('El factor de venta debe ser mayor a 0.');
@@ -234,6 +274,18 @@ export default function SettingsTab({ onNavigate }: TabProps) {
       toast.error('La vigencia de cotizaciones debe estar entre 1 y 365 días.');
       return;
     }
+    if (!Number.isInteger(taskDraftDays) || taskDraftDays < 0 || taskDraftDays > 365) {
+      toast.error('Los días para borradores sin enviar deben ser un entero entre 0 y 365.');
+      return;
+    }
+    if (!Number.isInteger(taskExpiringDays) || taskExpiringDays < 0 || taskExpiringDays > 365) {
+      toast.error('Los días de aviso por vencimiento deben ser un entero entre 0 y 365.');
+      return;
+    }
+    if (form.taskSinceDay.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(form.taskSinceDay.trim())) {
+      toast.error('La fecha inicial de tareas automáticas no es válida.');
+      return;
+    }
     if (form.companyEmail.trim() && !/^\S+@\S+\.\S+$/.test(form.companyEmail.trim())) {
       toast.error('El correo de la empresa no es válido.');
       return;
@@ -271,6 +323,20 @@ export default function SettingsTab({ onNavigate }: TabProps) {
           deliveryDaysCocina: Math.round(deliveryDaysCocina),
           deliveryDaysMaquila: Math.round(deliveryDaysMaquila),
           quoteValidDays: Math.round(quoteValidDays),
+          taskRuleFollowup: form.taskRuleFollowup,
+          taskRuleDraft: form.taskRuleDraft,
+          taskRuleExpiring: form.taskRuleExpiring,
+          taskRulePortalRequest: form.taskRulePortalRequest,
+          taskRuleDistributorApproval: form.taskRuleDistributorApproval,
+          taskRulePaymentDue: form.taskRulePaymentDue,
+          taskRuleWarrantyOpen: form.taskRuleWarrantyOpen,
+          taskDraftDays: Math.round(taskDraftDays),
+          taskExpiringDays: Math.round(taskExpiringDays),
+          taskDefaultUserId:
+            form.taskDefaultUserId && form.taskDefaultUserId !== '__auto__'
+              ? form.taskDefaultUserId
+              : null,
+          taskSinceDay: form.taskSinceDay.trim() || null,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -281,6 +347,23 @@ export default function SettingsTab({ onNavigate }: TabProps) {
       toast.error(e instanceof Error ? e.message : 'Error al guardar la configuración.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSyncTasks = async () => {
+    setSyncingTasks(true);
+    try {
+      const res = await fetch('/api/tasks/sync', { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'No se pudo sincronizar las tareas automáticas.');
+      bumpTasksVersion();
+      toast.success(
+        `Sincronización lista: +${data.created ?? 0} creadas, ${data.updated ?? 0} actualizadas, ${data.reopened ?? 0} reabiertas, ${data.closed ?? 0} cerradas.`
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Error al sincronizar tareas automáticas.');
+    } finally {
+      setSyncingTasks(false);
     }
   };
 
@@ -792,6 +875,137 @@ export default function SettingsTab({ onNavigate }: TabProps) {
                   Un cliente en etapa activa sin interacciones por más de estos días aparece como
                   «estancado» en Reportes y suma al contador naranja (predeterminado 21).
                 </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Tareas automáticas */}
+          <Card>
+            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Sparkles className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                  Tareas automáticas
+                </CardTitle>
+                <CardDescription>
+                  Reglas idempotentes que generan, mueven y cierran tareas sin duplicados y
+                  respetando cancelaciones manuales.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSyncTasks()}
+                disabled={syncingTasks}
+                className="shrink-0"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${syncingTasks ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {syncingTasks ? 'Sincronizando…' : 'Sincronizar ahora'}
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ['taskRuleFollowup', 'Seguimientos de clientes', 'Clientes activos con próximo seguimiento (excluye Perdido).'],
+                    ['taskRuleDraft', 'Borradores sin enviar', 'Cotizaciones en borrador tras los días configurados.'],
+                    ['taskRuleExpiring', 'Cotizaciones por vencer', 'Cotizaciones enviadas cuya vigencia está próxima o vencida.'],
+                    ['taskRulePortalRequest', 'Solicitudes del portal', 'Pre-cotizaciones recibidas desde el portal de clientes.'],
+                    ['taskRuleDistributorApproval', 'Ventas de distribuidor', 'Proyectos en revisión de fábrica (POR_APROBAR).'],
+                    ['taskRulePaymentDue', 'Vencimientos de cobro', 'Pagos pactados próximos (3 días) o vencidos con saldo.'],
+                    ['taskRuleWarrantyOpen', 'Incidencias posventa', 'Casos abiertos sin fecha programada de atención.'],
+                  ] as const
+                ).map(([key, label, hint]) => (
+                  <div
+                    key={key}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50/70 p-3"
+                  >
+                    <div className="space-y-0.5">
+                      <Label htmlFor={key} className="text-sm font-medium text-stone-800">
+                        {label}
+                      </Label>
+                      <p className="text-xs text-stone-500">{hint}</p>
+                    </div>
+                    <Switch
+                      id={key}
+                      checked={form[key]}
+                      onCheckedChange={(checked) => set(key, checked)}
+                      aria-label={label}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="taskDraftDays">Días para borrador sin enviar</Label>
+                  <Input
+                    id="taskDraftDays"
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    max="365"
+                    step="1"
+                    value={form.taskDraftDays}
+                    onChange={(e) => set('taskDraftDays', e.target.value)}
+                    className="bg-white"
+                  />
+                  <p className="text-xs text-stone-500">Predeterminado 3 días desde la última edición.</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="taskExpiringDays">Días de aviso de vencimiento</Label>
+                  <Input
+                    id="taskExpiringDays"
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    max="365"
+                    step="1"
+                    value={form.taskExpiringDays}
+                    onChange={(e) => set('taskExpiringDays', e.target.value)}
+                    className="bg-white"
+                  />
+                  <p className="text-xs text-stone-500">Predeterminado 3 días antes de vencer.</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="taskDefaultUserId">Responsable por omisión</Label>
+                  <Select
+                    value={form.taskDefaultUserId}
+                    onValueChange={(v) => set('taskDefaultUserId', v)}
+                  >
+                    <SelectTrigger id="taskDefaultUserId" className="w-full bg-white">
+                      <SelectValue placeholder="Primer administrador activo" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__auto__">Primer administrador activo</SelectItem>
+                      {people.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name} ({p.role})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-stone-500">Se usa cuando el cliente no tiene responsable asignado.</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="taskSinceDay">Ignorar registros anteriores a</Label>
+                  <Input
+                    id="taskSinceDay"
+                    type="date"
+                    value={form.taskSinceDay}
+                    onChange={(e) => set('taskSinceDay', e.target.value)}
+                    className="bg-white"
+                  />
+                  <p className="text-xs text-stone-500">
+                    Si queda vacío, el motor usa los últimos 30 días automáticamente al activarse.
+                  </p>
+                </div>
               </div>
             </CardContent>
           </Card>

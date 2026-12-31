@@ -51,9 +51,14 @@ model Furniture {
   code              String              @unique
   name              String
   category          String              @default("Otro")
+  /// Línea de producto (nivel 1 del filtro: Cocinas, Closets…); `category` es el nivel 2
+  lineId            String?
+  line              FurnitureLine?      @relation(fields: [lineId], references: [id])
   width             Float               @default(0)
   height            Float               @default(0)
   depth             Float               @default(0)
+  /// Milímetros que se restan al fondo total para obtener el fondo de piezas (Z = Fondo − Resta)
+  depthDeduction    Float               @default(0)
   imageUrl          String?
   notes             String?
   appliesCountertop Boolean             @default(false)
@@ -68,6 +73,16 @@ model Furniture {
   updatedAt         DateTime            @updatedAt
 }
 
+model FurnitureLine {
+  id        String      @id @default(cuid())
+  name      String      @unique
+  order     Int         @default(0)
+  /// false = línea oculta de los filtros (se usa en vez de borrar cuando ya tiene muebles)
+  active    Boolean     @default(true)
+  furniture Furniture[]
+  createdAt DateTime    @default(now())
+}
+
 model Piece {
   id          String    @id @default(cuid())
   furnitureId String
@@ -77,6 +92,9 @@ model Piece {
   qty         Int       @default(1)
   length      Float
   width       Float
+  /// Fórmulas paramétricas opcionales (null = medida fija en length/width)
+  lengthFormula String?
+  widthFormula  String?
   materialId  String?
   material    Material? @relation(fields: [materialId], references: [id])
   grain       Boolean   @default(false)
@@ -105,7 +123,7 @@ model Settings {
   companyPhone          String?   @default("322 349 2746")
   companyEmail          String?   @default("nahucocinas@gmail.com")
   companyAddress        String?   @default("Boca de Tomates 233, Las Juntas · 48291 Puerto Vallarta, Jal.")
-  saleFactor            Float     @default(6.7)
+  saleFactor            Float     @default(7.5)
   ivaRate               Float     @default(0.16)
   distributorDiscount   Float     @default(0.35)
   laborPerUnit          Float     @default(0)
@@ -113,8 +131,8 @@ model Settings {
   countertopFactor      Float     @default(4)
   currency              String    @default("MXN")
   stalledThresholdDays  Int       @default(21)
-  wasteFactorStandard   Float     @default(1.0)
-  wasteFactorMaderado   Float     @default(1.0)
+  wasteFactorStandard   Float     @default(1.08)
+  wasteFactorMaderado   Float     @default(1.08)
   maderadoMaterialId    String?
   maderadoMaterial      Material? @relation(fields: [maderadoMaterialId], references: [id])
   // Tarifario de maquila: corte por pasada de sierra y encintado por ml (servicio, aparte del material)

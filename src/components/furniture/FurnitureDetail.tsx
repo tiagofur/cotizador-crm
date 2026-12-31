@@ -18,7 +18,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { FurnitureImage } from './FurnitureImage';
-import { Archive, ArchiveRestore, Check, Layers, Pencil, Ruler, StickyNote, Trash2, Wrench } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Copy, Layers, Pencil, Ruler, StickyNote, Trash2, Wrench } from 'lucide-react';
 
 function Mark({ on, label }: { on: boolean; label: string }) {
   if (on) {
@@ -51,6 +51,8 @@ const CHECK_COLS: {
 export function FurnitureDetail({
   furniture,
   onEdit,
+  onDuplicate,
+  duplicateBusy = false,
   onDelete,
   onToggleActive,
   toggleBusy = false,
@@ -58,6 +60,8 @@ export function FurnitureDetail({
 }: {
   furniture: FurnitureDTO;
   onEdit: () => void;
+  onDuplicate?: () => void;
+  duplicateBusy?: boolean;
   onDelete: () => void;
   /** Retirar del catálogo o reactivar, según el estado actual */
   onToggleActive?: () => void;
@@ -65,7 +69,7 @@ export function FurnitureDetail({
   onClose: () => void;
 }) {
   const catalog = useAppStore((s) => s.catalog);
-  const factor = catalog?.settings.saleFactor ?? 6.7;
+  const factor = catalog?.settings.saleFactor ?? 7.5;
 
   const profiles = activeProfiles(catalog);
   const breakdowns = profiles.map((p) => breakdownOf(catalog, furniture, p.id));
@@ -118,9 +122,14 @@ export function FurnitureDetail({
               )}
             </div>
             <h3 className="text-xl font-bold leading-snug text-stone-900">{furniture.name}</h3>
-            <p className="flex items-center gap-1.5 text-sm text-stone-500">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-stone-500">
               <Ruler className="h-4 w-4 shrink-0" aria-hidden />
-              {dims(furniture.width, furniture.height, furniture.depth)}
+              <span>{dims(furniture.width, furniture.height, furniture.depth)}</span>
+              {furniture.depthDeduction > 0 && furniture.depth > 0 && (
+                <span className="text-xs text-stone-400">
+                  · Fondo piezas: {num(Math.max(0, furniture.depth - furniture.depthDeduction), 0)} mm
+                </span>
+              )}
             </p>
             {!furniture.active && (
               <p className="rounded-md bg-stone-50 p-2 text-sm text-stone-600">
@@ -222,6 +231,9 @@ export function FurnitureDetail({
                   <TableHead className="text-xs text-right">Largo</TableHead>
                   <TableHead className="text-xs text-right">Ancho</TableHead>
                   <TableHead className="text-xs">Material</TableHead>
+                  <TableHead className="text-center text-xs" title="Es frente">
+                    Frente
+                  </TableHead>
                   {CHECK_COLS.map((c) => (
                     <TableHead key={c.key} className="text-center text-xs" title={c.label}>
                       {c.short}
@@ -238,8 +250,32 @@ export function FurnitureDetail({
                     <TableCell className="text-sm font-medium">{p.qty}</TableCell>
                     <TableCell className="text-sm">{p.name}</TableCell>
                     <TableCell className="font-mono text-xs text-stone-500">{p.code || '—'}</TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">{num(p.length, 0)}</TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">{num(p.width, 0)}</TableCell>
+                    <TableCell className="text-right text-xs tabular-nums whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {p.lengthFormula && (
+                          <span
+                            className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-800"
+                            title={`Fórmula: ${p.lengthFormula}`}
+                          >
+                            fx
+                          </span>
+                        )}
+                        {num(p.length, 0)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right text-xs tabular-nums whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {p.widthFormula && (
+                          <span
+                            className="rounded bg-amber-100 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-800"
+                            title={`Fórmula: ${p.widthFormula}`}
+                          >
+                            fx
+                          </span>
+                        )}
+                        {num(p.width, 0)}
+                      </span>
+                    </TableCell>
                     <TableCell className="text-xs text-stone-600">{p.material?.name ?? '—'}</TableCell>
                     <TableCell className="p-2">
                       <Mark on={p.isFront} label="Es frente" />
@@ -331,6 +367,12 @@ export function FurnitureDetail({
           <Pencil className="h-4 w-4" aria-hidden />
           Editar
         </Button>
+        {onDuplicate && (
+          <Button type="button" variant="outline" onClick={onDuplicate} disabled={duplicateBusy}>
+            <Copy className="h-4 w-4" aria-hidden />
+            {duplicateBusy ? 'Duplicando…' : 'Duplicar'}
+          </Button>
+        )}
         {onToggleActive && (
           <Button type="button" variant="outline" onClick={onToggleActive} disabled={toggleBusy}>
             {furniture.active ? (

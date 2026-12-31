@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
 import { furnitureInclude } from '@/lib/server/queries';
+import { resolvePiecesForSave } from '@/lib/server/furniture-pieces';
 import type { FurnitureInput } from '@/lib/types';
 
 type Params = { params: Promise<{ id: string }> };
@@ -25,6 +26,20 @@ export async function PUT(req: NextRequest, { params }: Params) {
     if (!body.code?.trim() || !body.name?.trim()) {
       return NextResponse.json({ error: 'Código y nombre son obligatorios' }, { status: 400 });
     }
+    const width = Number(body.width) || 0;
+    const height = Number(body.height) || 0;
+    const depth = Number(body.depth) || 0;
+    const depthDeduction = Math.max(0, Number(body.depthDeduction) || 0);
+    const resolved = await resolvePiecesForSave({
+      width,
+      height,
+      depth,
+      depthDeduction,
+      pieces: body.pieces || [],
+    });
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: 400 });
+    }
     // Reemplazar piezas y herrajes por completo. Va en una sola transacción: si algo falla
     // a mitad de camino, el mueble no se queda sin su despiece.
     const furniture = await db.$transaction(async (tx) => {
@@ -36,30 +51,18 @@ export async function PUT(req: NextRequest, { params }: Params) {
           code: body.code.trim(),
           name: body.name.trim(),
           category: body.category?.trim() || 'Otro',
-          width: Number(body.width) || 0,
-          height: Number(body.height) || 0,
-          depth: Number(body.depth) || 0,
+          lineId: body.lineId === undefined ? undefined : body.lineId || null,
+          width,
+          height,
+          depth,
+          depthDeduction,
           imageUrl: body.imageUrl !== undefined ? body.imageUrl : undefined,
           notes: body.notes !== undefined ? body.notes : undefined,
           appliesCountertop: !!body.appliesCountertop,
           countertopWidthM: Number(body.countertopWidthM) || 0,
           active: body.active === undefined ? undefined : !!body.active,
           pieces: {
-            create: (body.pieces || []).map((p, i) => ({
-              name: p.name?.trim() || 'Pieza',
-              code: p.code ?? null,
-              qty: Math.max(1, Number(p.qty) || 1),
-              length: Number(p.length) || 0,
-              width: Number(p.width) || 0,
-              materialId: p.materialId || null,
-              isFront: !!p.isFront,
-              grain: !!p.grain,
-              bandLong1: !!p.bandLong1,
-              bandLong2: !!p.bandLong2,
-              bandShort1: !!p.bandShort1,
-              bandShort2: !!p.bandShort2,
-              order: i,
-            })),
+            create: resolved.data,
           },
           hardwareItems: {
             create: (body.hardware || []).map((h) => ({

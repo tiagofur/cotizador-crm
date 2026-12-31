@@ -12,6 +12,8 @@ export interface DraftPiece {
   qty: string;
   length: string;
   width: string;
+  lengthFormula: string;
+  widthFormula: string;
   materialId: string;
   isFront: boolean;
   grain: boolean;
@@ -31,9 +33,11 @@ export interface FurnitureDraft {
   code: string;
   name: string;
   category: string;
+  lineId: string;
   width: string;
   height: string;
   depth: string;
+  depthDeduction: string;
   imageUrl: string;
   notes: string;
   appliesCountertop: boolean;
@@ -56,6 +60,8 @@ export function emptyPiece(): DraftPiece {
     qty: '1',
     length: '',
     width: '',
+    lengthFormula: '',
+    widthFormula: '',
     materialId: '',
     isFront: false,
     grain: false,
@@ -71,9 +77,11 @@ export function emptyDraft(): FurnitureDraft {
     code: '',
     name: '',
     category: '',
+    lineId: '',
     width: '',
     height: '',
     depth: '',
+    depthDeduction: '0',
     imageUrl: '',
     notes: '',
     appliesCountertop: false,
@@ -88,9 +96,11 @@ export function draftFromFurniture(f: FurnitureDTO): FurnitureDraft {
     code: f.code,
     name: f.name,
     category: f.category,
+    lineId: f.lineId ?? '',
     width: String(f.width),
     height: String(f.height),
     depth: String(f.depth),
+    depthDeduction: String(f.depthDeduction ?? 0),
     imageUrl: f.imageUrl ?? '',
     notes: f.notes ?? '',
     appliesCountertop: f.appliesCountertop,
@@ -102,6 +112,8 @@ export function draftFromFurniture(f: FurnitureDTO): FurnitureDraft {
       qty: String(p.qty),
       length: String(p.length),
       width: String(p.width),
+      lengthFormula: p.lengthFormula ?? '',
+      widthFormula: p.widthFormula ?? '',
       materialId: p.materialId ?? '',
       isFront: p.isFront,
       grain: p.grain,
@@ -126,6 +138,8 @@ export function draftPieceLike(p: DraftPiece): PieceLike {
     qty: Number(p.qty) || 0,
     length: Number(p.length) || 0,
     width: Number(p.width) || 0,
+    lengthFormula: p.lengthFormula || null,
+    widthFormula: p.widthFormula || null,
     materialId: p.materialId || null,
     isFront: p.isFront,
     grain: p.grain,

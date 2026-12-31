@@ -19,6 +19,7 @@ import {
   isEditable,
   statusOptions,
 } from '@/lib/quotation-status';
+import { getQuoteExpiry } from '@/lib/quote-expiry';
 import { useSession } from '@/lib/use-session';
 import WhatsAppTemplateDialog from '@/components/crm/whatsapp-template-dialog';
 import { billableTotal } from '@/lib/payments';
@@ -42,6 +43,7 @@ import {
   MoreHorizontal,
   PackageCheck,
   Pencil,
+  RefreshCw,
   Scissors,
   Search,
   Trash2,
@@ -223,6 +225,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [orderingId, setOrderingId] = useState<string | null>(null);
+  const [renewingId, setRenewingId] = useState<string | null>(null);
   const [cutPlanQuotation, setCutPlanQuotation] = useState<QuotationDTO | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuotationDTO | null>(null);
@@ -243,6 +246,32 @@ export default function QuotesTab({ onNavigate }: TabProps) {
     setDetailId(null);
     updateUrlState({ cot: null }, { replace: true });
   };
+
+  async function renewQuote(qt: QuotationDTO) {
+    setRenewingId(qt.id);
+    try {
+      const res = await fetch(`/api/quotations/${qt.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ renew: true }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || 'No se pudo renovar la vigencia');
+        return;
+      }
+      await fetchQuotations();
+      toast.success(
+        data?.validUntil
+          ? `Vigencia de ${qt.folio} renovada hasta ${formatDate(data.validUntil)}`
+          : `Vigencia de ${qt.folio} renovada`
+      );
+    } catch {
+      toast.error('No se pudo renovar la vigencia');
+    } finally {
+      setRenewingId(null);
+    }
+  }
 
   /* Deep-link desde URL (?cot=<folio|orderCode|id>), Inicio, Cobros, Posventa, CRM o Cmd+K */
   useEffect(() => {
@@ -737,7 +766,13 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                 const entrega = qt.estimatedDeliveryAt ? new Date(qt.estimatedDeliveryAt) : null;
                 const entregaVencida = isDeliveryOverdue(qt.estimatedDeliveryAt, qt.status);
                 const statusOpts = statusOptions(qt);
-                const noConvierte = qt.orderCode ? null : conversionProblem(qt);
+                const expiry = getQuoteExpiry(qt);
+                const expired = expiry.state === 'EXPIRED';
+                const noConvierte = qt.orderCode
+                  ? null
+                  : expired
+                    ? 'Cotización vencida: renueva su vigencia antes de convertirla en pedido'
+                    : conversionProblem(qt);
                 const sum = qt.summary;
                 return (
                   <TableRow key={qt.id} className="border-b border-stone-100 hover:bg-stone-50/60">
@@ -753,6 +788,21 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                       {qt.orderCode && (
                         <span className="mt-0.5 block text-[10px] font-semibold text-emerald-700">
                           {qt.orderCode}
+                        </span>
+                      )}
+                      {!qt.orderCode && expiry.state === 'EXPIRED' && (
+                        <span className="mt-0.5 inline-flex items-center rounded bg-rose-100 border border-rose-200 px-1.5 py-px text-[10px] font-semibold text-rose-700">
+                          {expiry.label}
+                        </span>
+                      )}
+                      {!qt.orderCode && expiry.state === 'EXPIRING_SOON' && (
+                        <span className="mt-0.5 inline-flex items-center rounded bg-amber-100 border border-amber-200 px-1.5 py-px text-[10px] font-semibold text-amber-800">
+                          {expiry.label}
+                        </span>
+                      )}
+                      {!qt.orderCode && expiry.state === 'ACTIVE' && (
+                        <span className="mt-0.5 block text-[10px] text-stone-400">
+                          {expiry.label}
                         </span>
                       )}
                       {qt.title && (
@@ -1036,6 +1086,15 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                           <DropdownMenuSeparator />
                           {!qt.orderCode && (
                             <>
+                              {(expiry.state === 'EXPIRED' || expiry.state === 'EXPIRING_SOON') && (
+                                <DropdownMenuItem
+                                  onSelect={() => void renewQuote(qt)}
+                                  disabled={renewingId === qt.id}
+                                >
+                                  <RefreshCw className={renewingId === qt.id ? 'animate-spin' : ''} aria-hidden />
+                                  Renovar vigencia
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuItem
                                 onSelect={() => void generateOrder(qt)}
                                 disabled={!!noConvierte || orderingId === qt.id}

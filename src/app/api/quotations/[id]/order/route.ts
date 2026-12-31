@@ -11,6 +11,7 @@ import { statusLogCreate } from '@/lib/server/status-log';
 import { logSaleToCrm } from '@/lib/server/crm';
 import { logDistributorOrderApproved } from '@/lib/server/distributors';
 import { recordAudit } from '@/lib/server/audit';
+import { isQuoteExpired } from '@/lib/quote-expiry';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -24,6 +25,13 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (q.orderCode) {
       return NextResponse.json({ ...q, alreadyHadCode: true, message: 'Esta cotización ya tiene código de pedido' });
+    }
+
+    if (isQuoteExpired({ orderCode: q.orderCode, status: q.status, validUntil: q.validUntil })) {
+      return NextResponse.json(
+        { error: 'Esta cotización está vencida: renuévala o reemítela antes de convertirla en pedido', code: 'QUOTE_EXPIRED' },
+        { status: 409 }
+      );
     }
 
     // Misma regla que usa la pantalla: borrador, enviada, aceptada o por aprobar; nunca una

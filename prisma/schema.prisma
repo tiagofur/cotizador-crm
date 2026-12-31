@@ -141,6 +141,8 @@ model Settings {
   // Plazos de entrega estimada en documentos nuevos (días naturales, editables por documento)
   deliveryDaysCocina    Int       @default(30)
   deliveryDaysMaquila   Int       @default(7)
+  /// Días de vigencia de una cotización al pasar a ENVIADA
+  quoteValidDays        Int       @default(15)
   // Portal: pasadas de sierra promedio por tablero para pre-cotizar solicitudes sin despiece
   avgCutsPerSheet       Float     @default(25)
   // Parámetros del optimizador de corte (pestaña Optimización)
@@ -324,6 +326,7 @@ model Quotation {
   customerTotal         Float?
   /// Hitos del proyecto: envío al cliente final, venta registrada, rechazo de fábrica, instalación
   sentAt                DateTime?
+  validUntil            DateTime?
   submittedAt           DateTime?
   rejectedAt            DateTime?
   rejectReason          String?

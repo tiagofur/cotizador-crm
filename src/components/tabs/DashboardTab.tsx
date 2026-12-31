@@ -18,6 +18,7 @@ import { STATUS_LABELS } from '@/lib/types';
 import { formatDate, money, num } from '@/lib/format';
 import { billableTotal } from '@/lib/payments';
 import { followUpStatus } from '@/lib/crm';
+import { listExpiringQuotes } from '@/lib/quote-expiry';
 import { useSession } from '@/lib/use-session';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -191,6 +192,8 @@ export default function DashboardTab({ onNavigate }: TabProps) {
         .slice(0, 5),
     [clients]
   );
+
+  const expiringQuotes = useMemo(() => listExpiringQuotes(quotations), [quotations]);
 
   const openOrder = (id: string) => {
     setOpenQuotationId(id);
@@ -489,6 +492,62 @@ export default function DashboardTab({ onNavigate }: TabProps) {
               )}
             </CardContent>
           </Card>
+
+          {(expiringQuotes.expired.length > 0 || expiringQuotes.expiringSoon.length > 0) && (
+            <Card>
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                    Vigencia de cotizaciones
+                  </CardTitle>
+                  <div className="flex items-center gap-1.5">
+                    {expiringQuotes.expired.length > 0 && (
+                      <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700 text-[10px]">
+                        {expiringQuotes.expired.length} vencida{expiringQuotes.expired.length === 1 ? '' : 's'}
+                      </Badge>
+                    )}
+                    {expiringQuotes.expiringSoon.length > 0 && (
+                      <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px]">
+                        {expiringQuotes.expiringSoon.length} por vencer
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1.5">
+                  {[...expiringQuotes.expired, ...expiringQuotes.expiringSoon].slice(0, 6).map(({ quote, expiry }) => (
+                    <li key={quote.id}>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('cotizaciones', { cot: quote.folio })}
+                        className={cn(
+                          'w-full rounded-lg border px-2.5 py-2 text-left text-xs transition-colors hover:bg-stone-50',
+                          expiry.state === 'EXPIRED'
+                            ? 'border-rose-200 bg-rose-50/40'
+                            : 'border-amber-200 bg-amber-50/40'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-stone-900 truncate">{quote.folio}</span>
+                          <span
+                            className={cn(
+                              'shrink-0 font-medium',
+                              expiry.state === 'EXPIRED' ? 'text-rose-700' : 'text-amber-800'
+                            )}
+                          >
+                            {expiry.label}
+                          </span>
+                        </div>
+                        <p className="truncate text-stone-500 mt-0.5">{quote.clientName}</p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-2">

@@ -10,6 +10,8 @@ import { syncLastContact } from '@/lib/server/crm';
 import { statusLogCreate } from '@/lib/server/status-log';
 import { getAuthUser } from '@/lib/server/auth';
 import { recordAudit } from '@/lib/server/audit';
+import { isQuoteExpired, sentStamp } from '@/lib/quote-expiry';
+import { formatBusinessDate } from '@/lib/business-time';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -62,16 +64,20 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       body.installerName !== undefined ||
       body.installationNotes !== undefined;
 
+    const isRenewing = body.renew === true;
     const current =
-      body.status !== undefined || hasProductionOrInstallField
+      body.status !== undefined || hasProductionOrInstallField || isRenewing
         ? await db.quotation.findUnique({
             where: { id },
             select: {
+              folio: true,
               kind: true,
               orderCode: true,
               cutsEstimated: true,
               source: true,
               status: true,
+              sentAt: true,
+              validUntil: true,
               productionStartedAt: true,
               productionFinishedAt: true,
               includesInstallation: true,
@@ -79,7 +85,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           })
         : null;
 
-    if ((body.status !== undefined || hasProductionOrInstallField) && !current) {
+    if ((body.status !== undefined || hasProductionOrInstallField || isRenewing) && !current) {
       return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 });
     }
 
@@ -154,6 +160,35 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // que usa la pantalla para armar su lista
     let fromStatus: string | null = null;
     let statusReason: string | null = null;
+    let renewedValidUntil: Date | null = null;
+    if (isRenewing && current) {
+      if (current.orderCode) {
+        return NextResponse.json(
+          { error: 'Un pedido ya no requiere renovación de vigencia' },
+          { status: 400 }
+        );
+      }
+      if (current.status === 'CANCELADA' || current.status === 'RECHAZADA') {
+        return NextResponse.json(
+          { error: 'No se puede renovar una cotización cancelada o rechazada' },
+          { status: 400 }
+        );
+      }
+      const settings = await db.settings.findUnique({
+        where: { id: 'default' },
+        select: { quoteValidDays: true },
+      });
+      const stamp = sentStamp(settings?.quoteValidDays ?? 15);
+      data.sentAt = stamp.sentAt;
+      data.validUntil = stamp.validUntil;
+      renewedValidUntil = stamp.validUntil;
+      if (current.status === 'BORRADOR' && !current.cutsEstimated && body.status === undefined) {
+        data.status = 'ENVIADA';
+        fromStatus = current.status;
+        statusReason = 'Renovación de vigencia';
+      }
+    }
+
     if (body.status !== undefined && current) {
       const problem = statusChangeProblem(
         {
@@ -165,12 +200,40 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         body.status as QuotationStatus
       );
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      if (
+        body.status === 'ACEPTADA' &&
+        !current.orderCode &&
+        !isRenewing &&
+        isQuoteExpired({
+          orderCode: current.orderCode,
+          status: current.status,
+          validUntil: current.validUntil,
+        })
+      ) {
+        return NextResponse.json(
+          {
+            error: 'Esta cotización está vencida: renuévala o reemítela antes de aceptarla',
+            code: 'QUOTE_EXPIRED',
+          },
+          { status: 409 }
+        );
+      }
       const reasonText = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
       const missing = reasonProblem(current.status, body.status, reasonText);
       if (missing) return NextResponse.json({ error: missing }, { status: 400 });
       data.status = body.status;
       fromStatus = current.status;
       statusReason = reasonText || null;
+
+      if (body.status === 'ENVIADA' && !current.orderCode && !isRenewing) {
+        const settings = await db.settings.findUnique({
+          where: { id: 'default' },
+          select: { quoteValidDays: true },
+        });
+        const stamp = sentStamp(settings?.quoteValidDays ?? 15);
+        data.sentAt = stamp.sentAt;
+        data.validUntil = stamp.validUntil;
+      }
 
       // Fechas automáticas de producción según transición de estado
       if (body.status === 'PRODUCCION') {
@@ -186,7 +249,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // Un cambio de estado queda en la bitácora, en la misma transacción que el cambio
     const statusChanged = fromStatus !== null && fromStatus !== data.status;
-    const user = statusChanged ? await getAuthUser(req) : null;
+    const user = statusChanged || isRenewing ? await getAuthUser(req) : null;
     const [quotation] = await db.$transaction([
       db.quotation.update({ where: { id }, data, include: quotationInclude }),
       ...(statusChanged ? [statusLogCreate(id, fromStatus, String(data.status), user, statusReason)] : []),
@@ -202,6 +265,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         entity: 'Quotation',
         entityId: id,
         summary: `Estado de ${quotation.orderCode ?? quotation.folio} cambiado de ${fromStatus} a ${String(data.status)}`,
+      });
+    }
+    if (renewedValidUntil) {
+      await recordAudit({
+        user,
+        action: 'QUOTATION_RENEWED',
+        entity: 'Quotation',
+        entityId: id,
+        summary: `Vigencia de ${quotation.folio} renovada hasta ${formatBusinessDate(renewedValidUntil)}`,
       });
     }
     return NextResponse.json(quotation);

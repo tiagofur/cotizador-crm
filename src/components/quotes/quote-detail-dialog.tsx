@@ -16,6 +16,7 @@ import {
   MessageCircle,
   PackageCheck,
   Printer,
+  RefreshCw,
   Scissors,
   Store,
   TriangleAlert,
@@ -25,6 +26,7 @@ import { useAppStore, profileOf, settingsLike } from '@/lib/store';
 import type { Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { STATUS_LABELS } from '@/lib/types';
 import { conversionProblem, statusOptions } from '@/lib/quotation-status';
+import { getQuoteExpiry, isQuoteExpired } from '@/lib/quote-expiry';
 import { billableTotal } from '@/lib/payments';
 import { dims, formatDate, money, num, toDateInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -163,7 +165,35 @@ export default function QuoteDetailDialog({
 
   const savedDelivery = detail?.estimatedDeliveryAt ? toDateInput(detail.estimatedDeliveryAt) : '';
   const [deliveryEdit, setDeliveryEdit] = useState<{ id: string | null; value: string } | null>(null);
+  const [renewing, setRenewing] = useState(false);
   const deliveryDraft = deliveryEdit && deliveryEdit.id === detailId ? deliveryEdit.value : savedDelivery;
+
+  async function renewQuote(qt: QuotationDTO) {
+    setRenewing(true);
+    try {
+      const res = await fetch(`/api/quotations/${qt.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ renew: true }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || 'No se pudo renovar la vigencia');
+        return;
+      }
+      await fetchQuotations();
+      const updatedExpiry = data?.validUntil ? formatDate(data.validUntil) : null;
+      toast.success(
+        updatedExpiry
+          ? `Vigencia de ${qt.folio} renovada hasta ${updatedExpiry}`
+          : `Vigencia de ${qt.folio} renovada`
+      );
+    } catch {
+      toast.error('No se pudo renovar la vigencia');
+    } finally {
+      setRenewing(false);
+    }
+  }
 
   async function updateDelivery(dateStr: string) {
     if (!detail) return;
@@ -215,8 +245,52 @@ export default function QuoteDetailDialog({
   const openCutPlanPdf = (id: string) => window.open(`/api/quotations/${id}/cut-plan/pdf`, '_blank');
   const openPiecesCsv = (id: string) => window.open(`/api/quotations/${id}/pieces-csv`, '_blank');
 
-  const renderSummaryContent = (qt: QuotationDTO) => (
+  const renderSummaryContent = (qt: QuotationDTO) => {
+    const expiry = getQuoteExpiry(qt);
+    return (
     <div className="space-y-4">
+      {expiry.state === 'EXPIRED' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
+          <div className="flex items-start gap-2">
+            <TriangleAlert className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" aria-hidden />
+            <p>
+              <strong>Cotización vencida ({expiry.label}).</strong> Renuévala para volver a emitirla antes de aceptarla o convertirla en pedido.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={renewing}
+            onClick={() => void renewQuote(qt)}
+            className="h-7 border-rose-300 bg-white text-xs text-rose-800 hover:bg-rose-100"
+          >
+            <RefreshCw className={cn('w-3.5 h-3.5', renewing && 'animate-spin')} aria-hidden />
+            {renewing ? 'Renovando…' : 'Renovar vigencia'}
+          </Button>
+        </div>
+      )}
+      {expiry.state === 'EXPIRING_SOON' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span>
+            <strong>Por vencer:</strong> {expiry.label}.
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={renewing}
+            onClick={() => void renewQuote(qt)}
+            className="h-7 border-amber-300 bg-white text-xs text-amber-900 hover:bg-amber-100"
+          >
+            <RefreshCw className={cn('w-3.5 h-3.5', renewing && 'animate-spin')} aria-hidden />
+            Renovar vigencia
+          </Button>
+        </div>
+      )}
+      {expiry.state === 'ACTIVE' && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-1.5 text-xs text-emerald-800">
+          <span>{expiry.label}</span>
+        </div>
+      )}
       {qt.cutsEstimated && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
           <TriangleAlert className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" aria-hidden />
@@ -609,7 +683,8 @@ export default function QuoteDetailDialog({
 
       <QuotationNotes quotationId={qt.id} />
     </div>
-  );
+    );
+  };
 
   const renderHistoryContent = (qt: QuotationDTO) => (
     <div className="space-y-4">
@@ -986,8 +1061,12 @@ export default function QuoteDetailDialog({
                 {!detail.orderCode ? (
                   <Button
                     size="sm"
-                    disabled={!!conversionProblem(detail) || orderingId === detail.id}
-                    title={conversionProblem(detail) ?? 'Convertir cotización en pedido'}
+                    disabled={!!conversionProblem(detail) || isQuoteExpired(detail) || orderingId === detail.id}
+                    title={
+                      isQuoteExpired(detail)
+                        ? 'Cotización vencida: renueva su vigencia antes de convertirla en pedido'
+                        : conversionProblem(detail) ?? 'Convertir cotización en pedido'
+                    }
                     onClick={() => void onGenerateOrder(detail)}
                     className="bg-emerald-700 text-white hover:bg-emerald-800"
                   >

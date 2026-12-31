@@ -135,7 +135,7 @@ async function main() {
     check(originalStill?.amount === 100 && originalStill.kind === 'COBRO', 'el cobro original sigue ahí, sin editarse ni borrarse');
     check((await reverse(id, over.json.payment.id, { reason: 'otra vez' })).status === 409, 'un cobro no se revierte dos veces (409)');
     check((await reverse(id, rev.json.payment.id, { reason: 'revertir la reversa' })).status === 400, 'una reversa no se puede revertir (400)');
-    check((await reverse(id, a1.json.payment.id.replace(/.$/, 'x'), { reason: 'no existe' })).status === 404, 'revertir un cobro inexistente da 404');
+    check((await reverse(id, 'pago-inexistente-e2e', { reason: 'no existe' })).status === 404, 'revertir un cobro inexistente da 404');
     check((await reverse(other.id, a2.json.payment.id, { reason: 'de otro pedido' })).status === 404, 'no se revierte un cobro de otro pedido (404)');
     const listed = await json(await listPaymentsRoute(req('GET', `/api/quotations/${id}/payments`, cookie), P(id)));
     check(listed.payments.find((p: Json) => p.id === over.json.payment.id)?.reversed === true, 'la lista marca el cobro como revertido');

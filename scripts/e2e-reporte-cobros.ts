@@ -5,7 +5,7 @@
 import { NextRequest } from 'next/server';
 import * as XLSX from 'xlsx';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { POST as orderRoute } from '@/app/api/quotations/[id]/order/route';
 import { POST as postPayment } from '@/app/api/quotations/[id]/payments/route';
@@ -41,7 +41,7 @@ async function main() {
     const u = await db.user.create({
       data: { name: `ZZ-E2E ${tag}`, email: `zz-e2e-rep-${tag}-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role },
     });
-    return `nahu_session=${createSessionToken({ id: u.id, role })}`;
+    return `nahu_session=${await createSession({ id: u.id, role, passwordHash: u.passwordHash })}`;
   };
   const cookie = await mk('TIENDA', 'tienda');
   const portalCookie = await mk('CLIENTE', 'cliente');

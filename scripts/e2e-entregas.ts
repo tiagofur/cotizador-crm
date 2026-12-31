@@ -4,7 +4,7 @@
      DATABASE_URL=file:/tmp/copia.db bun scripts/e2e-entregas.ts */
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { deliveryProgress } from '@/lib/deliveries';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { PUT, PATCH, DELETE } from '@/app/api/quotations/[id]/route';
@@ -43,7 +43,7 @@ async function main() {
     const u = await db.user.create({
       data: { name: `ZZ-E2E ${tag}`, email: `zz-e2e-ent-${tag}-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role },
     });
-    return `nahu_session=${createSessionToken({ id: u.id, role })}`;
+    return `nahu_session=${await createSession({ id: u.id, role, passwordHash: u.passwordHash })}`;
   };
   const cookie = await mk('TIENDA', 'tienda');
   const adminCookie = await mk('ADMIN', 'admin');

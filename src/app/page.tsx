@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAppStore } from '@/lib/store';
-import { useSession, homeForRole } from '@/lib/use-session';
+import { useSession, homeForRole, hardRedirectToLogin } from '@/lib/use-session';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLE_LABELS } from '@/lib/types';
 import DashboardTab from '@/components/tabs/DashboardTab';
@@ -19,6 +19,7 @@ import AftersalesTab from '@/components/tabs/AftersalesTab';
 import ClientsTab from '@/components/tabs/ClientsTab';
 import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
+import ChangePasswordDialog from '@/components/account/change-password-dialog';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +38,7 @@ import {
   Hammer,
   Loader2,
   LogOut,
+  KeyRound,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { overdueFollowUps, stalledClients } from '@/lib/crm';
@@ -81,9 +83,11 @@ function tabFromHash(): TabId | null {
 
 export default function Home() {
   const router = useRouter();
-  const { user, loading: sessionLoading } = useSession();
+  const { user, loading: sessionLoading, error: sessionError } = useSession();
   const [pickedTab, setPickedTab] = useState<TabId>(() => tabFromHash() ?? 'inicio');
   const [activeSubTab, setActiveSubTab] = useState<string | undefined>(undefined);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const activeNavRef = useRef<HTMLButtonElement | null>(null);
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
@@ -114,10 +118,15 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (sessionLoading) return;
-    if (!user) router.replace('/login');
-    else if (!isInternal) router.replace(homeForRole(user.role));
-  }, [sessionLoading, user, isInternal, router]);
+    if (sessionLoading || sessionError) return;
+    if (!user) {
+      router.replace('/login');
+      const fallback = setTimeout(hardRedirectToLogin, 2500);
+      return () => clearTimeout(fallback);
+    } else if (!isInternal) {
+      router.replace(homeForRole(user.role));
+    }
+  }, [sessionLoading, sessionError, user, isInternal, router]);
 
   useEffect(() => {
     if (!isInternal) return;
@@ -175,9 +184,33 @@ export default function Home() {
   }, [isInternal, alertTotal, overdueCount, stalledCount]);
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.replace('/login');
+    setLoggingOut(true);
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!res.ok) throw new Error();
+      router.replace('/login');
+    } catch {
+      toast.error('No se pudo cerrar la sesión. Intenta de nuevo.');
+    } finally {
+      setLoggingOut(false);
+    }
   };
+
+  if (sessionError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-stone-50 px-6 text-center">
+        <p className="text-sm text-stone-600">No se pudo comprobar tu sesión. Revisa la conexión e intenta de nuevo.</p>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => window.location.reload()} className="bg-brand-600 text-white hover:bg-brand-700">
+            Reintentar
+          </Button>
+          <Button size="sm" variant="outline" onClick={hardRedirectToLogin}>
+            Ir a iniciar sesión
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (sessionLoading || !user || !isInternal) {
     return (
@@ -254,13 +287,25 @@ export default function Home() {
               <Button
                 variant="ghost"
                 size="icon"
+                onClick={() => setPasswordOpen(true)}
+                title="Cambiar contraseña"
+                aria-label="Cambiar contraseña"
+                className="h-8 w-8 text-stone-500 hover:text-stone-800"
+              >
+                <KeyRound className="w-4 h-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={logout}
+                disabled={loggingOut}
                 title="Cerrar sesión"
                 aria-label="Cerrar sesión"
                 className="h-8 w-8 text-stone-500 hover:text-stone-800"
               >
-                <LogOut className="w-4 h-4" />
+                {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
               </Button>
+              <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
             </div>
           </div>
           <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto no-scrollbar -mb-px pb-0">

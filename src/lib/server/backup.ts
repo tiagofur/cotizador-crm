@@ -209,6 +209,7 @@ const JSON_EXPORT_INCLUDES: Record<string, Record<string, true>> = {
 // Modelos excluidos del export JSON y por qué (User filtra hashes de contraseña)
 const JSON_EXPORT_EXCLUDED_MODELS: Record<string, string> = {
   User: 'Contiene passwordHash; se excluye a propósito para no filtrar credenciales.',
+  Session: 'Sesiones efímeras del navegador; se excluyen para no exportar identificadores ni metadatos de acceso.',
 };
 
 /** Nombre del delegate de Prisma para un modelo (primera letra en minúscula) */
@@ -247,7 +248,7 @@ export async function exportDatabaseJson() {
     // Metadato explícito: qué modelos se excluyeron y por qué
     excludedModels: {
       models: excludedModels,
-      reason: 'User contiene passwordHash; se excluye para no filtrar credenciales.',
+      reason: 'User y Session contienen credenciales o metadatos de acceso; se excluyen para no filtrarlos.',
       details: JSON_EXPORT_EXCLUDED_MODELS,
     },
     counts: Object.fromEntries(entries.map(([key, rows]) => [key, rows.length])),

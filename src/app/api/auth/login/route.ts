@@ -1,14 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  clearLoginFailures,
-  createSessionToken,
-  findUserByIdentifier,
-  loginBlockedFor,
-  loginThrottleKey,
-  recordLoginFailure,
-  setSessionCookie,
-  verifyPassword,
-} from '@/lib/server/auth';
+import { createSession, findUserByIdentifier, setSessionCookie, verifyPassword } from '@/lib/server/auth';
+import { clientIp, lockedMessage, loginThrottle } from '@/lib/server/login-throttle';
 import type { SessionUserDTO, UserRole } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -19,22 +11,20 @@ export async function POST(req: NextRequest) {
     if (!identifier || !password) {
       return NextResponse.json({ error: 'Escribe tu usuario y contraseña' }, { status: 400 });
     }
-    // Bloqueo por intentos fallidos (cuenta + IP)
-    const throttleKey = loginThrottleKey(identifier, req.headers.get('x-forwarded-for')?.split(',')[0] ?? null);
-    const blockedMs = loginBlockedFor(throttleKey);
-    if (blockedMs > 0) {
-      const minutes = Math.max(1, Math.ceil(blockedMs / 60000));
+    const ip = clientIp(req);
+    const wait = loginThrottle.retryAfter(identifier, ip);
+    if (wait > 0) {
       return NextResponse.json(
-        { error: `Demasiados intentos fallidos. Vuelve a intentar en ${minutes} min.` },
-        { status: 429 }
+        { error: lockedMessage(wait) },
+        { status: 429, headers: { 'Retry-After': String(wait) } }
       );
     }
     const user = await findUserByIdentifier(identifier);
     if (!user || !user.active || !(await verifyPassword(password, user.passwordHash))) {
-      recordLoginFailure(throttleKey);
+      loginThrottle.recordFailure(identifier, ip);
       return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 });
     }
-    clearLoginFailures(throttleKey);
+    loginThrottle.recordSuccess(identifier);
     const dto: SessionUserDTO = {
       id: user.id,
       name: user.name,
@@ -45,9 +35,17 @@ export async function POST(req: NextRequest) {
       mustChangePassword: user.mustChangePassword,
     };
     const res = NextResponse.json({ user: dto });
-    setSessionCookie(res, createSessionToken({ id: user.id, role: user.role as UserRole }));
+    setSessionCookie(
+      res,
+      await createSession(
+        { id: user.id, role: user.role as UserRole, passwordHash: user.passwordHash },
+        { userAgent: req.headers.get('user-agent') }
+      )
+    );
     return res;
-  } catch {
+  } catch (e) {
+    // Visible en logs (p. ej. falta AUTH_SECRET en un contenedor de solo lectura)
+    console.error('POST /api/auth/login error:', e);
     return NextResponse.json({ error: 'Error al iniciar sesión' }, { status: 400 });
   }
 }

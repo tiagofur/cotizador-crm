@@ -2,7 +2,7 @@
    Ejecutar con cwd = raíz del proyecto: bun scripts/e2e-optimization.ts */
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken } from '@/lib/server/auth';
+import { createSession } from '@/lib/server/auth';
 import { generateCutPlan, applyCutPlan, getCutPlanStatus, type CutPlanApplyOutcome } from '@/lib/server/cut-plans';
 import { GET as getCutPlanRoute } from '@/app/api/quotations/[id]/cut-plan/route';
 import { POST as optimizeRoute } from '@/app/api/quotations/[id]/optimize/route';
@@ -127,7 +127,7 @@ async function main() {
     /* ---------- Rutas HTTP (con cookie de sesión) ---------- */
     const admin = await db.user.findFirst({ where: { role: 'ADMIN', active: true } });
     check(!!admin, 'existe usuario ADMIN para la sesión');
-    const token = createSessionToken({ id: admin!.id, role: 'ADMIN' });
+    const token = await createSession({ id: admin!.id, role: 'ADMIN', passwordHash: admin!.passwordHash });
     const cookie = `nahu_session=${token}`;
 
     const optimizeRes = await optimizeRoute(

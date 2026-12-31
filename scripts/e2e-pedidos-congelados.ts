@@ -6,7 +6,7 @@
 import { NextRequest } from 'next/server';
 import * as XLSX from 'xlsx';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
 import { buildCutInputRows, getMuebleHardware, generateCutPlan, applyCutPlan } from '@/lib/server/cut-plans';
 import { POST as createQuotation } from '@/app/api/quotations/route';
@@ -45,7 +45,7 @@ async function main() {
   const user = await db.user.create({
     data: { name: 'ZZ-E2E Tienda', email: `zz-e2e-cong-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role: 'TIENDA' },
   });
-  const cookie = `nahu_session=${createSessionToken({ id: user.id, role: 'TIENDA' })}`;
+  const cookie = `nahu_session=${await createSession({ id: user.id, role: 'TIENDA', passwordHash: user.passwordHash })}`;
 
   const board = await db.material.create({
     data: { name: `ZZ-E2E Tablero ${stamp}`, type: 'TABLERO', costPerM2: 300, sheetWidth: 1830, sheetLength: 2440, sheetCost: 1000, edgeBandCostMl: 6 },

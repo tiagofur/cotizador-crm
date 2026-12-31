@@ -7,7 +7,7 @@ import { NextRequest } from 'next/server';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { PEDIDO_STATUSES, type QuotationStatus } from '@/lib/types';
 import {
   conversionProblem,
@@ -141,11 +141,11 @@ async function main() {
   const furniture = await db.furniture.findFirstOrThrow({ where: { active: true, pieces: { some: {} } }, orderBy: { order: 'asc' } });
   const board = await db.material.findFirstOrThrow({ where: { type: 'TABLERO', active: true } });
   const admin = await db.user.findFirstOrThrow({ where: { role: 'ADMIN', active: true } });
-  const adminCookie = cookieOf(createSessionToken({ id: admin.id, role: 'ADMIN' }));
+  const adminCookie = cookieOf(await createSession({ id: admin.id, role: 'ADMIN', passwordHash: admin.passwordHash }));
   const tiendaUser = await db.user.create({
     data: { name: `ZZ-E2E Tienda ${ts}`, role: 'TIENDA', email: `zz-e2e-tienda-${ts}@test.mx`, passwordHash: await hashPassword('TiendaE2E2026') },
   });
-  const tiendaCookie = cookieOf(createSessionToken({ id: tiendaUser.id, role: 'TIENDA' }));
+  const tiendaCookie = cookieOf(await createSession({ id: tiendaUser.id, role: 'TIENDA', passwordHash: tiendaUser.passwordHash }));
   const settingsBefore = await db.settings.findUniqueOrThrow({ where: { id: 'default' } });
 
   const clientIds: string[] = [];

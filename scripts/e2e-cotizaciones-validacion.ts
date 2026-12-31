@@ -5,7 +5,7 @@
 import { NextRequest } from 'next/server';
 import { inflateSync } from 'node:zlib';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { round2 } from '@/lib/num';
 import { computeQuoteTotals, type FurnitureLike } from '@/lib/pricing';
 import { computeMaquilaTotals } from '@/lib/maquila-pricing';
@@ -67,7 +67,7 @@ async function main() {
   const user = await db.user.create({
     data: { name: 'ZZ-E2E Tienda', email: `zz-e2e-val-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role: 'TIENDA' },
   });
-  const cookie = `nahu_session=${createSessionToken({ id: user.id, role: 'TIENDA' })}`;
+  const cookie = `nahu_session=${await createSession({ id: user.id, role: 'TIENDA', passwordHash: user.passwordHash })}`;
 
   const board = await db.material.create({
     data: { name: `ZZ-E2E Tablero ${stamp}`, type: 'TABLERO', costPerM2: 333.333, sheetWidth: 1830, sheetLength: 2440, sheetCost: 1017.77, edgeBandCostMl: 6.333 },

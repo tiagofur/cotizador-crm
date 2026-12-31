@@ -1,35 +1,56 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import type { TabProps } from '@/app/page';
 import { useAppStore } from '@/lib/store';
-import type { SettingsDTO } from '@/lib/types';
+import type { QuotationStatus, SettingsDTO } from '@/lib/types';
 import { STATUS_LABELS } from '@/lib/types';
-import type { QuotationStatus } from '@/lib/types';
-import { money, formatDate, num } from '@/lib/format';
+import { formatDate, money, num } from '@/lib/format';
+import { billableTotal } from '@/lib/payments';
 import { followUpStatus } from '@/lib/crm';
 import { useSession } from '@/lib/use-session';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import {
-  Armchair,
-  Scissors,
-  Layers,
-  Wrench,
-  FileText,
-  CheckCircle2,
   AlertCircle,
   AlertTriangle,
+  Armchair,
+  Banknote,
   Calculator,
-  RefreshCw,
-  ChevronRight,
-  ListChecks,
-  Users,
   CalendarClock,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Hammer,
+  Inbox,
+  Layers,
+  ListChecks,
+  RefreshCw,
+  Scissors,
+  TrendingUp,
   UserPlus,
+  Users,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -37,6 +58,38 @@ interface DashboardAlert {
   level: 'error' | 'warning';
   message: string;
   detail?: string;
+}
+
+interface DashboardOperations {
+  collectedThisMonth: number;
+  totalReceivable: number;
+  overduePaymentsTotal: number;
+  overdueOrdersCount: number;
+  overdueOrdersTop: {
+    quotationId: string;
+    folio: string;
+    orderCode: string | null;
+    clientName: string;
+    overdueAmount: number;
+    daysLate: number;
+  }[];
+  ordersInProduction: number;
+  ordersReady: number;
+  overdueDeliveriesCount: number;
+  upcomingDeliveries: {
+    quotationId: string;
+    folio: string;
+    orderCode: string | null;
+    clientName: string;
+    status: QuotationStatus;
+    estimatedDeliveryAt: string;
+    overdue: boolean;
+  }[];
+  openCasesCount: number;
+  scheduledCasesCount: number;
+  pendingSolicitudesCount: number;
+  pendingApprovalsCount: number;
+  monthlySeries: { month: string; ventas: number; cobros: number }[];
 }
 
 interface DashboardData {
@@ -47,6 +100,7 @@ interface DashboardData {
   quotationsCount: number;
   alerts: DashboardAlert[];
   settings: SettingsDTO;
+  operations?: DashboardOperations;
 }
 
 type KpiKey =
@@ -56,7 +110,7 @@ type KpiKey =
   | 'hardwareCount'
   | 'quotationsCount';
 
-const KPIS: { key: KpiKey; label: string; icon: LucideIcon }[] = [
+const CATALOG_KPIS: { key: KpiKey; label: string; icon: LucideIcon }[] = [
   { key: 'furnitureCount', label: 'Muebles en catálogo', icon: Armchair },
   { key: 'piecesCount', label: 'Piezas de despiece', icon: Scissors },
   { key: 'materialsCount', label: 'Materiales activos', icon: Layers },
@@ -77,11 +131,23 @@ const STATUS_BADGE_CLASS: Record<QuotationStatus, string> = {
   CANCELADA: 'bg-stone-200 text-stone-700 border-stone-300',
 };
 
+function shortMoney(v: number): string {
+  if (Math.abs(v) >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+  if (Math.abs(v) >= 1_000) return `$${(v / 1_000).toFixed(0)}k`;
+  return `$${v}`;
+}
+
 export default function DashboardTab({ onNavigate }: TabProps) {
   const quotations = useAppStore((s) => s.quotations);
+  const allClients = useAppStore((s) => s.clients);
+  const setOpenQuotationId = useAppStore((s) => s.setOpenQuotationId);
+  const setOpenClientId = useAppStore((s) => s.setOpenClientId);
+  const setNavAlerts = useAppStore((s) => s.setNavAlerts);
+
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,12 +157,19 @@ export default function DashboardTab({ onNavigate }: TabProps) {
       if (!res.ok) throw new Error('dashboard');
       const json: DashboardData = await res.json();
       setData(json);
+      if (json.operations) {
+        setNavAlerts({
+          overduePaymentsCount: json.operations.overdueOrdersCount,
+          openCasesCount: json.operations.openCasesCount,
+        });
+      }
+      if (json.alerts.length > 0) setAuditOpen(true);
     } catch {
       setError('No se pudo cargar el resumen del sistema.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setNavAlerts]);
 
   useEffect(() => {
     void load();
@@ -105,15 +178,11 @@ export default function DashboardTab({ onNavigate }: TabProps) {
   const recent = quotations.slice(0, 5);
   const alerts = data?.alerts ?? [];
   const settings = data?.settings;
-  const allClients = useAppStore((s) => s.clients);
-  // Mismos clientes que ve la pestaña Clientes (CRM): sin distribuidores, que viven en su pestaña
+  const ops = data?.operations;
   const clients = useMemo(() => allClients.filter((c) => c.kind !== 'DISTRIBUIDOR'), [allClients]);
-  // Muebles y Catálogo son pestañas de ADMIN: a la tienda no se le ofrece un atajo a una pestaña que no ve
   const { user } = useSession();
   const canSeeFurniture = user?.role === 'ADMIN';
 
-  /* Seguimientos pendientes de clientes (hoy o atrasados), los más urgentes primero.
-     Los perdidos ya no se siguen: no deben aparecer como pendientes. */
   const pendingFollowUps = useMemo(
     () =>
       clients
@@ -123,14 +192,24 @@ export default function DashboardTab({ onNavigate }: TabProps) {
     [clients]
   );
 
+  const openOrder = (id: string) => {
+    setOpenQuotationId(id);
+    onNavigate?.('cotizaciones');
+  };
+
+  const pendingInboxTotal =
+    (ops?.pendingSolicitudesCount ?? 0) +
+    (ops?.pendingApprovalsCount ?? 0) +
+    (ops?.openCasesCount ?? 0);
+
   return (
     <div className="space-y-6">
       {/* Encabezado */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-xl font-bold">Resumen general</h2>
+          <h2 className="text-xl font-bold">Panel operativo</h2>
           <p className="text-sm text-stone-500">
-            Estado del catálogo, auditoría de datos y actividad reciente.
+            Estado comercial, cobros, taller y pendientes del día.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -160,146 +239,319 @@ export default function DashboardTab({ onNavigate }: TabProps) {
         </div>
       </div>
 
-      {/* KPIs */}
-      <section aria-label="Indicadores clave">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
-          {KPIS.map((kpi) => {
-            const Icon = kpi.icon;
-            return (
-              <Card
-                key={kpi.key}
-                className="py-4"
-              >
-                <CardContent className="px-4">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700"
-                      aria-hidden="true"
-                    >
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-medium uppercase leading-tight tracking-wide text-stone-500">
-                        {kpi.label}
-                      </p>
-                      {loading ? (
-                        <Skeleton className="mt-1 h-7 w-14" />
-                      ) : (
-                        <p className="text-2xl font-bold leading-tight tabular-nums">
-                          {num(data?.[kpi.key] ?? 0, 0)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+            {error}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>
+            Reintentar
+          </Button>
         </div>
+      )}
+
+      {/* Fila 1: 4 KPIs operativos clicables */}
+      <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => onNavigate?.('cobros')}
+          className="text-left rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-colors hover:border-emerald-300 hover:bg-emerald-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-stone-500">Cobrado este mes</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+              <Banknote className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          {loading ? (
+            <Skeleton className="mt-2 h-7 w-28" />
+          ) : (
+            <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
+              {money(ops?.collectedThisMonth ?? 0)}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-stone-500">
+            Por cobrar: <span className="font-semibold text-stone-700">{money(ops?.totalReceivable ?? 0)}</span>
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate?.('cobros')}
+          className={cn(
+            'text-left rounded-xl border bg-white p-4 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
+            (ops?.overdueOrdersCount ?? 0) > 0
+              ? 'border-rose-200 hover:border-rose-300 hover:bg-rose-50/30'
+              : 'border-stone-200 hover:border-stone-300'
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-stone-500">Pagos vencidos</span>
+            <span
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-lg',
+                (ops?.overdueOrdersCount ?? 0) > 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-stone-100 text-stone-500'
+              )}
+            >
+              <AlertTriangle className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          {loading ? (
+            <Skeleton className="mt-2 h-7 w-24" />
+          ) : (
+            <p
+              className={cn(
+                'mt-1 text-2xl font-bold tabular-nums',
+                (ops?.overdueOrdersCount ?? 0) > 0 ? 'text-rose-700' : 'text-stone-800'
+              )}
+            >
+              {money(ops?.overduePaymentsTotal ?? 0)}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-stone-500">
+            {(ops?.overdueOrdersCount ?? 0) > 0
+              ? `${ops!.overdueOrdersCount} ${ops!.overdueOrdersCount === 1 ? 'pedido vencido' : 'pedidos vencidos'}`
+              : 'Sin pagos vencidos'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate?.('agenda')}
+          className="text-left rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-colors hover:border-amber-300 hover:bg-amber-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-stone-500">En taller / entregas</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-50 text-orange-700">
+              <Hammer className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          {loading ? (
+            <Skeleton className="mt-2 h-7 w-20" />
+          ) : (
+            <p className="mt-1 text-2xl font-bold tabular-nums text-stone-900">
+              {ops?.ordersInProduction ?? 0}
+              <span className="ml-1.5 text-sm font-medium text-stone-500">
+                en prod. · {ops?.ordersReady ?? 0} listos
+              </span>
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-stone-500">
+            {(ops?.overdueDeliveriesCount ?? 0) > 0 ? (
+              <span className="font-semibold text-rose-600">
+                {ops!.overdueDeliveriesCount} entrega(s) vencida(s)
+              </span>
+            ) : (
+              'Sin entregas vencidas'
+            )}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onNavigate?.(
+              (ops?.pendingApprovalsCount ?? 0) > 0
+                ? 'distribuidores'
+                : (ops?.openCasesCount ?? 0) > 0
+                  ? 'posventa'
+                  : 'cotizaciones'
+            )
+          }
+          className="text-left rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-colors hover:border-violet-300 hover:bg-violet-50/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-stone-500">Pendientes por atender</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-700">
+              <Inbox className="h-4 w-4" aria-hidden />
+            </span>
+          </div>
+          {loading ? (
+            <Skeleton className="mt-2 h-7 w-14" />
+          ) : (
+            <p className="mt-1 text-2xl font-bold tabular-nums text-stone-900">
+              {pendingInboxTotal}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-stone-500 truncate">
+            {ops?.pendingApprovalsCount ?? 0} dist. · {ops?.pendingSolicitudesCount ?? 0} portal ·{' '}
+            {ops?.openCasesCount ?? 0} posventa
+          </p>
+        </button>
       </section>
 
-      {/* Auditoría de datos */}
-      <section aria-label="Estado de los datos">
-        <Card>
-          <CardHeader>
+      {/* Fila 2: Gráfica Ventas vs Cobros + Entregas próximas / Acciones */}
+      <section className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
-              <ListChecks className="w-4 h-4 text-amber-600" aria-hidden="true" />
-              Estado de los datos
+              <TrendingUp className="w-4 h-4 text-amber-600" aria-hidden="true" />
+              Ventas vs. Cobros (últimos 6 meses)
             </CardTitle>
             <CardDescription>
-              Auditoría automática del catálogo y los despieces.
+              Pedidos activos por fecha de creación frente a cobros netos por fecha real de pago.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? (
-              <div className="space-y-2" aria-hidden="true">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-1/2" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-            ) : error ? (
-              <div className="flex flex-col items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
-                <div className="flex items-center gap-2 text-red-700">
-                  <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <p className="text-sm font-medium">{error}</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => void load()}>
-                  Reintentar
-                </Button>
-              </div>
-            ) : alerts.length === 0 ? (
-              <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-                <CheckCircle2
-                  className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-semibold text-emerald-800">Todo listo para cotizar</p>
-                  <p className="text-sm text-emerald-700/80">
-                    El catálogo, los despieces y los parámetros están completos.
-                  </p>
-                </div>
-              </div>
+            {loading || !ops ? (
+              <Skeleton className="h-64 w-full" />
             ) : (
-              <ul
-                className="max-h-60 space-y-2 overflow-y-auto pr-1"
-                aria-label="Alertas de auditoría"
-              >
-                {alerts.map((a, i) => (
-                  <li
-                    key={`${a.level}-${i}`}
-                    className={cn(
-                      'flex items-start gap-2.5 rounded-lg border p-3',
-                      a.level === 'error'
-                        ? 'border-red-200 bg-red-50'
-                        : 'border-amber-200 bg-amber-50'
-                    )}
-                  >
-                    {a.level === 'error' ? (
-                      <AlertCircle
-                        className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <AlertTriangle
-                        className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p
-                        className={cn(
-                          'text-sm font-medium',
-                          a.level === 'error' ? 'text-red-800' : 'text-amber-800'
-                        )}
-                      >
-                        {a.message}
-                      </p>
-                      {a.detail && <p className="mt-0.5 text-xs text-stone-600">{a.detail}</p>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!loading && !error && alerts.length > 0 && (
-              <p className="mt-3 text-xs text-stone-500">
-                {alerts.length} {alerts.length === 1 ? 'pendiente' : 'pendientes'} detectados en la
-                auditoría automática.
-              </p>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={ops.monthlySeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#78716c' }} />
+                    <YAxis tickFormatter={shortMoney} tick={{ fontSize: 11, fill: '#78716c' }} width={58} />
+                    <Tooltip
+                      formatter={(value: number, name: string) => [
+                        money(value),
+                        name === 'ventas' ? 'Ventas' : 'Cobros netos',
+                      ]}
+                      contentStyle={{
+                        borderRadius: '8px',
+                        borderColor: '#e7e5e4',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Legend
+                      formatter={(value: string) => (value === 'ventas' ? 'Ventas' : 'Cobros netos')}
+                      wrapperStyle={{ fontSize: '12px' }}
+                    />
+                    <Bar dataKey="ventas" fill="#d97706" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="cobros" fill="#059669" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </CardContent>
         </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CalendarClock className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                  Entregas próximas
+                </CardTitle>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs text-amber-700"
+                  onClick={() => onNavigate?.('agenda')}
+                >
+                  Agenda
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              ) : (ops?.upcomingDeliveries.length ?? 0) === 0 ? (
+                <p className="text-xs text-stone-500">Sin entregas programadas en taller.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {ops!.upcomingDeliveries.map((d) => (
+                    <li key={d.quotationId}>
+                      <button
+                        type="button"
+                        onClick={() => openOrder(d.quotationId)}
+                        className={cn(
+                          'w-full rounded-lg border px-2.5 py-2 text-left text-xs transition-colors hover:bg-stone-50',
+                          d.overdue ? 'border-rose-200 bg-rose-50/40' : 'border-stone-200 bg-white'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-stone-900 truncate">
+                            {d.orderCode ?? d.folio}
+                          </span>
+                          <span
+                            className={cn(
+                              'shrink-0 font-medium',
+                              d.overdue ? 'text-rose-600' : 'text-stone-500'
+                            )}
+                          >
+                            {formatDate(d.estimatedDeliveryAt)}
+                            {d.overdue ? ' · vencida' : ''}
+                          </span>
+                        </div>
+                        <p className="truncate text-stone-500 mt-0.5">{d.clientName}</p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Acciones rápidas</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-2">
+              <Button
+                size="sm"
+                className="bg-brand-600 text-white hover:bg-brand-700"
+                onClick={() => onNavigate?.('cotizador')}
+              >
+                <Calculator className="w-3.5 h-3.5" aria-hidden />
+                Cotizar
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigate?.('maquila')}
+              >
+                <Scissors className="w-3.5 h-3.5 text-sky-600" aria-hidden />
+                Maquila
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigate?.('agenda')}
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-amber-600" aria-hidden />
+                Agenda
+              </Button>
+              {canSeeFurniture ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigate?.('muebles')}
+                >
+                  <Armchair className="w-3.5 h-3.5" aria-hidden />
+                  Muebles
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigate?.('clientes')}
+                >
+                  <Users className="w-3.5 h-3.5" aria-hidden />
+                  CRM
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </section>
 
-      {/* CRM: seguimiento de clientes */}
-      <section aria-label="Seguimiento de clientes">
+      {/* Fila 3: Seguimientos CRM + Cotizaciones recientes */}
+      <section className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Users className="w-4 h-4 text-amber-600" aria-hidden="true" />
-                  Seguimiento de clientes (CRM)
+                  Seguimientos CRM pendientes
                 </CardTitle>
                 <CardDescription>
                   {clients.length === 0
@@ -309,8 +561,8 @@ export default function DashboardTab({ onNavigate }: TabProps) {
               </div>
               <Button
                 size="sm"
-                onClick={() => onNavigate?.('clientes')}
-                className="bg-brand-600 text-white hover:bg-brand-700"
+                variant="outline"
+                onClick={() => onNavigate?.('clientes', 'tareas')}
               >
                 {clients.length === 0 ? (
                   <>
@@ -319,8 +571,8 @@ export default function DashboardTab({ onNavigate }: TabProps) {
                   </>
                 ) : (
                   <>
+                    Ver todos
                     <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                    Abrir CRM
                   </>
                 )}
               </Button>
@@ -338,13 +590,17 @@ export default function DashboardTab({ onNavigate }: TabProps) {
                   <li key={c.id}>
                     <button
                       type="button"
-                      // Abre directo en «Seguimientos», que es donde se atiende lo pendiente
-                      onClick={() => onNavigate?.('clientes', 'tareas')}
+                      onClick={() => {
+                        setOpenClientId(c.id);
+                        onNavigate?.('clientes', 'clientes');
+                      }}
                       className="w-full rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-left transition-colors hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                      aria-label={`Seguimiento pendiente de ${c.name}`}
+                      aria-label={`Abrir ficha de ${c.name}`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-sm font-medium text-stone-900">{c.name}</span>
+                        <span className="min-w-0 truncate text-sm font-medium text-stone-900">
+                          {c.name}
+                        </span>
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 shrink-0">
                           <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
                           {formatDate(c.nextFollowUpAt!)}
@@ -358,105 +614,221 @@ export default function DashboardTab({ onNavigate }: TabProps) {
             )}
           </CardContent>
         </Card>
-      </section>
 
-      {/* Cotizaciones recientes + Acciones rápidas */}
-      <section aria-label="Actividad reciente y acciones" className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <FileText className="w-4 h-4 text-amber-600" aria-hidden="true" />
-              Cotizaciones recientes
-            </CardTitle>
-            <CardDescription>Las últimas 5 cotizaciones registradas.</CardDescription>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <FileText className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                  Cotizaciones recientes
+                </CardTitle>
+                <CardDescription>Haz clic en cualquiera para abrir su detalle.</CardDescription>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigate?.('cotizaciones')}
+              >
+                Ver todas
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {recent.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-stone-300 bg-stone-50 p-8 text-center">
-                <FileText className="h-8 w-8 text-stone-400" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-medium text-stone-700">Aún no hay cotizaciones</p>
-                  <p className="text-sm text-stone-500">
-                    Crea tu primera cotización de cocina armada.
-                  </p>
-                </div>
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-stone-300 bg-stone-50 p-6 text-center">
+                <FileText className="h-7 w-7 text-stone-400" aria-hidden="true" />
+                <p className="text-sm text-stone-500">Aún no hay cotizaciones.</p>
                 <Button
                   size="sm"
                   onClick={() => onNavigate?.('cotizador')}
                   className="bg-brand-600 text-white hover:bg-brand-700"
                 >
                   <Calculator className="w-4 h-4" aria-hidden="true" />
-                  Cotizar una cocina
+                  Cotizar proyecto
                 </Button>
               </div>
             ) : (
-              <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
-                {recent.map((q) => (
-                  <li key={q.id}>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate?.('cotizaciones')}
-                      className="w-full rounded-lg border border-stone-200 bg-white p-3 text-left transition-colors hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                      aria-label={`Ver cotización ${q.folio} de ${q.clientName}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 text-sm font-bold text-stone-900">{q.folio}</span>
-                        <Badge variant="outline" className={cn('shrink-0', STATUS_BADGE_CLASS[q.status])}>
-                          {STATUS_LABELS[q.status]}
-                        </Badge>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                        <span className="min-w-0 text-sm text-stone-500">
-                          {q.clientName} · {formatDate(q.createdAt)} ·{' '}
-                          {q.kind === 'MAQUILA'
-                            ? `Maquila · ${q.maquilaLines.length} material${q.maquilaLines.length === 1 ? '' : 'es'}`
-                            : q.items.length === 1
-                              ? '1 mueble'
-                              : `${q.items.length} muebles`}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-sm font-semibold text-stone-900">
-                          {money(q.totalWithIva)}
-                          <ChevronRight className="h-4 w-4 text-stone-400" aria-hidden="true" />
-                        </span>
-                      </div>
-                    </button>
-                  </li>
-                ))}
+              <ul className="space-y-2">
+                {recent.map((q) => {
+                  const units = q.items.reduce((acc, it) => acc + it.qty, 0);
+                  const isDist = q.source === 'DISTRIBUIDOR';
+                  const partyLabel =
+                    isDist && q.client
+                      ? `${q.client.company || q.client.name} (${q.clientName})`
+                      : q.clientName;
+                  return (
+                    <li key={q.id}>
+                      <button
+                        type="button"
+                        onClick={() => openOrder(q.id)}
+                        className="w-full rounded-lg border border-stone-200 bg-white p-3 text-left transition-colors hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        aria-label={`Ver cotización ${q.folio} de ${partyLabel}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-bold text-stone-900">{q.folio}</span>
+                            {q.orderCode && (
+                              <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                {q.orderCode}
+                              </span>
+                            )}
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={cn('shrink-0', STATUS_BADGE_CLASS[q.status])}
+                          >
+                            {STATUS_LABELS[q.status]}
+                          </Badge>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                          <span className="min-w-0 truncate text-xs text-stone-500">
+                            {partyLabel} · {formatDate(q.createdAt)} ·{' '}
+                            {q.kind === 'MAQUILA'
+                              ? `Maquila · ${q.maquilaLines.length} mat.`
+                              : units === 1
+                                ? '1 mueble'
+                                : `${units} muebles`}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-sm font-semibold text-stone-900 tabular-nums">
+                            {money(billableTotal(q))}
+                            <ChevronRight className="h-4 w-4 text-stone-400" aria-hidden="true" />
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Acciones rápidas</CardTitle>
-            <CardDescription>Atajos a las secciones más usadas.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <Button
-              className="w-full bg-brand-600 text-white hover:bg-brand-700"
-              onClick={() => onNavigate?.('cotizador')}
-            >
-              <Calculator className="w-4 h-4" aria-hidden="true" />
-              Cotizar una cocina
-            </Button>
-            {canSeeFurniture && (
-              <Button variant="outline" className="w-full" onClick={() => onNavigate?.('muebles')}>
-                <Armchair className="w-4 h-4" aria-hidden="true" />
-                Ver muebles
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => onNavigate?.('cotizaciones')}
-            >
-              <FileText className="w-4 h-4" aria-hidden="true" />
-              Ver cotizaciones
-            </Button>
-          </CardContent>
-        </Card>
       </section>
+
+      {/* Fila 4: Catálogo y auditoría colapsable */}
+      <Collapsible open={auditOpen} onOpenChange={setAuditOpen}>
+        <Card>
+          <CardHeader className="py-3">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded"
+              >
+                <div className="flex items-center gap-2">
+                  <ListChecks className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                  <span className="text-sm font-semibold text-stone-900">
+                    Catálogo y auditoría de datos
+                  </span>
+                  {!loading && alerts.length === 0 && (
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px]"
+                    >
+                      Sin pendientes
+                    </Badge>
+                  )}
+                  {!loading && alerts.length > 0 && (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-200 bg-amber-50 text-amber-800 text-[11px]"
+                    >
+                      {alerts.length} {alerts.length === 1 ? 'alerta' : 'alertas'}
+                    </Badge>
+                  )}
+                </div>
+                <ChevronDown
+                  className={cn(
+                    'h-4 w-4 text-stone-400 transition-transform',
+                    auditOpen && 'rotate-180'
+                  )}
+                  aria-hidden
+                />
+              </button>
+            </CollapsibleTrigger>
+          </CardHeader>
+          <CollapsibleContent>
+            <CardContent className="space-y-4 pt-0">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {CATALOG_KPIS.map((kpi) => {
+                  const Icon = kpi.icon;
+                  return (
+                    <div
+                      key={kpi.key}
+                      className="flex items-center gap-2.5 rounded-lg border border-stone-200 bg-stone-50/70 p-3"
+                    >
+                      <div
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-amber-50 text-amber-700"
+                        aria-hidden="true"
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-medium uppercase leading-tight tracking-wide text-stone-500">
+                          {kpi.label}
+                        </p>
+                        <p className="text-lg font-bold leading-tight tabular-nums">
+                          {num(data?.[kpi.key] ?? 0, 0)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {alerts.length === 0 ? (
+                <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                  <CheckCircle2
+                    className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
+                    aria-hidden="true"
+                  />
+                  <p className="text-xs text-emerald-800">
+                    Todo listo para cotizar. El catálogo, los despieces y los parámetros están
+                    completos.
+                  </p>
+                </div>
+              ) : (
+                <ul className="max-h-60 space-y-2 overflow-y-auto pr-1" aria-label="Alertas de auditoría">
+                  {alerts.map((a, i) => (
+                    <li
+                      key={`${a.level}-${i}`}
+                      className={cn(
+                        'flex items-start gap-2.5 rounded-lg border p-2.5',
+                        a.level === 'error'
+                          ? 'border-red-200 bg-red-50'
+                          : 'border-amber-200 bg-amber-50'
+                      )}
+                    >
+                      {a.level === 'error' ? (
+                        <AlertCircle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <AlertTriangle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p
+                          className={cn(
+                            'text-xs font-medium',
+                            a.level === 'error' ? 'text-red-800' : 'text-amber-800'
+                          )}
+                        >
+                          {a.message}
+                        </p>
+                        {a.detail && <p className="mt-0.5 text-[11px] text-stone-600">{a.detail}</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
     </div>
   );
 }

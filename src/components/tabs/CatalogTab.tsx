@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import MaterialDialog from '@/components/catalog/material-dialog';
 import HardwareDialog from '@/components/catalog/hardware-dialog';
+import { useFillHeight } from '@/hooks/use-fill-height';
 
 type MaterialFilter = 'TODOS' | 'TABLERO' | 'CUBIERTA';
 
@@ -67,6 +68,7 @@ function sheetInfo(m: MaterialDTO): string | null {
 }
 
 export default function CatalogTab({ onNavigate }: TabProps) {
+  const { ref: fillRef, style: fillStyle } = useFillHeight<HTMLDivElement>();
   void onNavigate;
 
   const catalog = useAppStore((s) => s.catalog);
@@ -289,7 +291,7 @@ export default function CatalogTab({ onNavigate }: TabProps) {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200 shadow-sm">
-            <div className="max-h-[65vh] overflow-auto rounded-xl">
+            <div ref={fillRef} style={fillStyle} className="max-h-[65vh] overflow-auto rounded-xl">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_var(--color-stone-200)]">
                   <TableRow className="hover:bg-transparent">
@@ -444,7 +446,7 @@ export default function CatalogTab({ onNavigate }: TabProps) {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200 shadow-sm">
-            <div className="max-h-[65vh] overflow-auto rounded-xl">
+            <div ref={fillRef} style={fillStyle} className="max-h-[65vh] overflow-auto rounded-xl">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_var(--color-stone-200)]">
                   <TableRow className="hover:bg-transparent">

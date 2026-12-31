@@ -59,7 +59,7 @@ function drawHeader(doc: PDFKit.PDFDocument, data: DistributorQuotePdfData) {
   doc.font('Helvetica-Bold').fontSize(17).fillColor('#faf7ef')
     .text(data.issuer.name, textX, 20, { width: textW, height: 20, lineBreak: false, ellipsis: true });
   doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BRAND.gold)
-    .text('COTIZACIÓN DE COCINA', textX, 44, { lineBreak: false });
+    .text('COTIZACIÓN DE PROYECTO', textX, 44, { lineBreak: false });
   const contact = [data.issuer.phone, data.issuer.email].filter(Boolean).join('  ·  ');
   doc.font('Helvetica').fontSize(7.2).fillColor('#dce8de')
     .text(contact, textX, 58, { width: textW, height: 14, ellipsis: true, lineBreak: false });
@@ -99,7 +99,7 @@ function drawCustomer(doc: PDFKit.PDFDocument, data: DistributorQuotePdfData, y:
   const metaX = right - 220;
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#78716c').text('PROYECTO', metaX, y);
   doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#1c1917')
-    .text(data.project.title?.trim() || 'Cocina', metaX, y + 13, { width: 220, lineBreak: false, ellipsis: true, height: 12 });
+    .text(data.project.title?.trim() || 'Proyecto de muebles', metaX, y + 13, { width: 220, lineBreak: false, ellipsis: true, height: 12 });
   return Math.max(cy, y + 28);
 }
 

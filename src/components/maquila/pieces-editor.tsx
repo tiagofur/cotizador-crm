@@ -42,13 +42,13 @@ export interface PieceDraft {
   notes: string;
 }
 
-export function emptyPiece(): PieceDraft {
+export function emptyPiece(defaultMaterialId = ''): PieceDraft {
   return {
     name: '',
     qty: '1',
     length: '',
     width: '',
-    materialId: '',
+    materialId: defaultMaterialId,
     grain: false,
     bandL1: true,
     bandL2: false,
@@ -105,7 +105,10 @@ export default function PiecesEditor({ pieces, materials, onChange }: PiecesEdit
 
   const remove = (i: number) => onChange(pieces.filter((_, idx) => idx !== i));
 
-  const add = () => onChange([...pieces, emptyPiece()]);
+  const add = () => {
+    const lastMaterialId = pieces[pieces.length - 1]?.materialId ?? '';
+    onChange([...pieces, emptyPiece(lastMaterialId)]);
+  };
 
   const materialById = new Map(materials.map((m) => [m.id, m]));
 

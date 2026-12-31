@@ -26,7 +26,15 @@ interface DeliveryOption {
   lines: { id: string; lineKey: string; label: string; qty: number }[];
 }
 
-export default function CasesPanel({ quotationId, refreshKey }: { quotationId: string; refreshKey: string }) {
+export default function CasesPanel({
+  quotationId,
+  refreshKey,
+  onChanged,
+}: {
+  quotationId: string;
+  refreshKey: string;
+  onChanged?: () => void;
+}) {
   const [cases, setCases] = useState<CaseView[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryOption[]>([]);
   const [error, setError] = useState(false);
@@ -43,7 +51,10 @@ export default function CasesPanel({ quotationId, refreshKey }: { quotationId: s
   const [saving, setSaving] = useState(false);
   // Sube para volver a pedir los casos después de un cambio
   const [tick, setTick] = useState(0);
-  const reload = () => setTick((t) => t + 1);
+  const reload = () => {
+    setTick((t) => t + 1);
+    onChanged?.();
+  };
 
   useEffect(() => {
     let live = true;

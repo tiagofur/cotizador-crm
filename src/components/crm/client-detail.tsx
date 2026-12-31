@@ -49,9 +49,15 @@ import {
   Trash2,
   CalendarClock,
   History,
+  Scissors,
   Send,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAppStore } from '@/lib/store';
+import { billableTotal } from '@/lib/payments';
+import { money } from '@/lib/format';
+import { STATUS_LABELS } from '@/lib/types';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { ClientDTO, ClientStage, InteractionDTO } from '@/lib/types';
 import {
   CLIENT_KIND_LABELS,
@@ -73,6 +79,8 @@ interface Props {
   onLogInteraction: () => void;
   onEdit: () => void;
   onNewQuotation: () => void;
+  onNewMaquila?: () => void;
+  onOpenQuotation?: (quotationId: string) => void;
   /** Si existe, muestra el botón «WhatsApp» con plantillas */
   onWhatsApp?: () => void;
   /** Cambia cuando se registra/elimina una interacción desde fuera; recarga el historial */
@@ -125,9 +133,22 @@ export default function ClientDetail({
   onLogInteraction,
   onEdit,
   onNewQuotation,
+  onNewMaquila,
+  onOpenQuotation,
   onWhatsApp,
   historyVersion = 0,
 }: Props) {
+  const quotations = useAppStore((s) => s.quotations);
+  const clientDocs = quotations.filter((q) => q.clientId === client.id);
+  const soldTotal = clientDocs
+    .filter((q) => q.orderCode && q.status !== 'CANCELADA')
+    .reduce((s, q) => s + billableTotal(q), 0);
+  const paidTotal = clientDocs
+    .filter((q) => q.orderCode && q.status !== 'CANCELADA')
+    .reduce((s, q) => s + (q.summary?.paidNet ?? 0), 0);
+  const balanceTotal = clientDocs
+    .filter((q) => q.orderCode && q.status !== 'CANCELADA')
+    .reduce((s, q) => s + (q.summary?.balance ?? 0), 0);
   const [history, setHistory] = useState<InteractionDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<InteractionDTO | null>(null);
@@ -320,83 +341,154 @@ export default function ClientDetail({
 
         <Separator />
 
-        {/* Historial */}
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Historial de comunicación</h3>
-          <Badge variant="secondary" className="bg-stone-100 text-stone-600 border border-stone-200">
-            {history.length} registro{history.length === 1 ? '' : 's'}
-          </Badge>
-        </div>
+        {/* Tabs internas: Historial de comunicación y Documentos / saldos */}
+        <Tabs defaultValue="historial" className="flex-1 min-h-0 flex flex-col">
+          <TabsList className="w-fit bg-stone-100 p-1 shrink-0">
+            <TabsTrigger value="historial" className="text-xs gap-1.5">
+              Historial
+              <Badge variant="secondary" className="h-4 px-1 text-[10px] bg-white">
+                {history.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="documentos" className="text-xs gap-1.5">
+              Documentos
+              <Badge variant="secondary" className="h-4 px-1 text-[10px] bg-white">
+                {clientDocs.length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
 
-        <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1 space-y-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300">
-          {loading && history.length === 0 ? (
-            <div className="flex items-center justify-center py-10 text-stone-500">
-              <Loader2 className="w-5 h-5 animate-spin text-amber-600" aria-hidden />
-            </div>
-          ) : history.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-              <History className="w-8 h-8 text-stone-300" aria-hidden />
-              <p className="text-sm text-stone-500">
-                Aún no hay interacciones registradas con este cliente.
-              </p>
-            </div>
-          ) : (
-            history.map((it) => {
-              const Icon = TYPE_ICON[it.type] ?? StickyNote;
-              return (
-                <div
-                  key={it.id}
-                  className="group flex gap-3 rounded-lg border border-stone-200 bg-white p-3"
-                >
+          <TabsContent
+            value="historial"
+            className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1 mt-2 space-y-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300"
+          >
+            {loading && history.length === 0 ? (
+              <div className="flex items-center justify-center py-10 text-stone-500">
+                <Loader2 className="w-5 h-5 animate-spin text-amber-600" aria-hidden />
+              </div>
+            ) : history.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+                <History className="w-8 h-8 text-stone-300" aria-hidden />
+                <p className="text-sm text-stone-500">
+                  Aún no hay interacciones registradas con este cliente.
+                </p>
+              </div>
+            ) : (
+              history.map((it) => {
+                const Icon = TYPE_ICON[it.type] ?? StickyNote;
+                return (
                   <div
-                    className={cn(
-                      'flex items-center justify-center w-8 h-8 rounded-lg shrink-0',
-                      TYPE_STYLE[it.type] ?? 'bg-stone-100 text-stone-500'
-                    )}
+                    key={it.id}
+                    className="group flex gap-3 rounded-lg border border-stone-200 bg-white p-3"
                   >
-                    <Icon className="w-4 h-4" aria-hidden />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-sm font-medium leading-tight">
-                        {it.subject || INTERACTION_TYPE_LABELS[it.type]}
-                      </p>
-                      <span className="text-[11px] text-stone-400 shrink-0">
-                        {formatDate(it.occurredAt)}
-                      </span>
+                    <div
+                      className={cn(
+                        'flex items-center justify-center w-8 h-8 rounded-lg shrink-0',
+                        TYPE_STYLE[it.type] ?? 'bg-stone-100 text-stone-500'
+                      )}
+                    >
+                      <Icon className="w-4 h-4" aria-hidden />
                     </div>
-                    <p className="text-xs text-stone-600 mt-0.5 whitespace-pre-wrap leading-relaxed">
-                      {it.content}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-medium leading-tight">
+                          {it.subject || INTERACTION_TYPE_LABELS[it.type]}
+                        </p>
+                        <span className="text-[11px] text-stone-400 shrink-0">
+                          {formatDate(it.occurredAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-600 mt-0.5 whitespace-pre-wrap leading-relaxed">
+                        {it.content}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-1 self-start shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(it)}
+                        aria-label="Eliminar interacción"
+                        title="Eliminar interacción"
+                        className="h-7 w-7 flex items-center justify-center rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-opacity"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(it)}
+                        aria-label="Editar interacción"
+                        title="Editar interacción"
+                        className="h-7 w-7 flex items-center justify-center rounded-md text-stone-300 hover:text-amber-600 hover:bg-amber-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex flex-col gap-1 self-start shrink-0">
+                );
+              })
+            )}
+          </TabsContent>
+
+          <TabsContent
+            value="documentos"
+            className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1 mt-2 space-y-3"
+          >
+            <dl className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg border border-stone-200 bg-stone-50 p-2">
+                <dt className="text-[10px] uppercase tracking-wide text-stone-500">Vendido</dt>
+                <dd className="text-sm font-bold tabular-nums text-stone-900">{money(soldTotal)}</dd>
+              </div>
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                <dt className="text-[10px] uppercase tracking-wide text-emerald-700">Cobrado</dt>
+                <dd className="text-sm font-bold tabular-nums text-emerald-700">{money(paidTotal)}</dd>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                <dt className="text-[10px] uppercase tracking-wide text-amber-800">Saldo</dt>
+                <dd className="text-sm font-bold tabular-nums text-amber-800">{money(balanceTotal)}</dd>
+              </div>
+            </dl>
+            {clientDocs.length === 0 ? (
+              <p className="py-6 text-center text-sm text-stone-500">
+                Aún no hay cotizaciones ni pedidos para este cliente.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {clientDocs.map((q) => (
+                  <li key={q.id}>
                     <button
                       type="button"
-                      onClick={() => setDeleting(it)}
-                      aria-label="Eliminar interacción"
-                      title="Eliminar interacción"
-                      className="h-7 w-7 flex items-center justify-center rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-opacity"
+                      onClick={() => onOpenQuotation?.(q.id)}
+                      className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-left text-xs transition-colors hover:bg-stone-50"
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-amber-700">
+                          {q.orderCode ?? q.folio}
+                          {q.orderCode && (
+                            <span className="ml-1 font-normal text-stone-400">({q.folio})</span>
+                          )}
+                        </span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {STATUS_LABELS[q.status]}
+                        </Badge>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-stone-500">
+                        <span className="truncate">
+                          {formatDate(q.createdAt)} · {q.kind === 'MAQUILA' ? 'Maquila' : 'Muebles'}
+                          {q.title ? ` · ${q.title}` : ''}
+                        </span>
+                        <span className="font-semibold text-stone-900 tabular-nums">
+                          {money(billableTotal(q))}
+                        </span>
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(it)}
-                      aria-label="Editar interacción"
-                      title="Editar interacción"
-                      className="h-7 w-7 flex items-center justify-center rounded-md text-stone-300 hover:text-amber-600 hover:bg-amber-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-opacity"
-                    >
-                      <Pencil className="w-3.5 h-3.5" aria-hidden />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TabsContent>
+        </Tabs>
 
         {/* Acciones */}
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1 shrink-0">
           <Button
             onClick={onLogInteraction}
             className="flex-1 bg-brand-600 hover:bg-brand-700 text-white"
@@ -422,6 +514,12 @@ export default function ClientDetail({
             <Calculator className="w-4 h-4" aria-hidden />
             Cotizar
           </Button>
+          {onNewMaquila && (
+            <Button variant="outline" onClick={onNewMaquila}>
+              <Scissors className="w-4 h-4 text-sky-600" aria-hidden />
+              Maquila
+            </Button>
+          )}
         </div>
       </DialogContent>
 

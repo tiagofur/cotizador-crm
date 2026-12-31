@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils';
 import { contactTone, followUpStatus } from '@/lib/crm';
 import { waPhone } from '@/lib/crm';
 import { useAppStore, stalledThreshold } from '@/lib/store';
+import { useFillHeight } from '@/hooks/use-fill-height';
 
 interface CrmPipelineKanbanProps {
   clients: ClientDTO[];
@@ -75,6 +76,7 @@ export default function CrmPipelineKanban({
   onNewClient,
   onRefresh,
 }: CrmPipelineKanbanProps) {
+  const { ref: fillRef, style: fillStyle } = useFillHeight<HTMLDivElement>({ mode: 'height', min: 360 });
   const [draggedClientId, setDraggedClientId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<ClientStage | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -161,7 +163,7 @@ export default function CrmPipelineKanban({
       </div>
 
       {/* Tablero Kanban con scroll horizontal suave */}
-      <div className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] items-start">
+      <div ref={fillRef} style={fillStyle} className="flex gap-3 overflow-x-auto pb-4 pt-1 min-h-[68vh] lg:min-h-0 items-start lg:items-stretch">
         {CLIENT_STAGES.map((stage) => {
           const stageClients = columns[stage] ?? [];
           const color = STAGE_COLORS[stage];
@@ -213,7 +215,7 @@ export default function CrmPipelineKanban({
               </div>
 
               {/* Lista de Tarjetas */}
-              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] overflow-y-auto">
+              <div className="p-2 space-y-2 flex-1 min-h-[500px] max-h-[75vh] lg:min-h-0 lg:max-h-none overflow-y-auto">
                 {stageClients.length === 0 ? (
                   <div className="h-32 flex flex-col items-center justify-center border border-dashed border-stone-200 rounded-lg text-center p-3 text-stone-400">
                     <p className="text-xs italic">Sin clientes en esta etapa</p>

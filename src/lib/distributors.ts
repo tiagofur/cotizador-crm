@@ -60,6 +60,7 @@ export interface DistributorFunnel {
   enviadas: number;
   vendidas: number;
   instaladas: number;
+  rechazadas: number;
   canceladas: number;
   /** Ventas ÷ proyectos enviados al cliente final (los borradores no cuentan); null si no hay enviados */
   cierre: number | null;
@@ -80,6 +81,7 @@ export function distributorFunnel(
     enviadas: 0,
     vendidas: 0,
     instaladas: 0,
+    rechazadas: 0,
     canceladas: 0,
     cierre: null,
     ventaAcumulada: 0,
@@ -96,11 +98,15 @@ export function distributorFunnel(
     CANCELADA: 'canceladas',
   } as const;
   for (const p of projects) {
-    const { stage } = projectTrack(p);
-    f[FUNNEL_KEY[stage]] += 1;
+    const { stage, factory } = projectTrack(p);
     // Llegó al cliente final si se envió o se vendió; una cancelación desde borrador no cuenta
     const llegoAlCliente = !!p.sentAt || !!p.submittedAt;
     if (llegoAlCliente) enviadasAlCliente += 1;
+    if (factory === 'RECHAZADA') {
+      f.rechazadas += 1;
+      continue;
+    }
+    f[FUNNEL_KEY[stage]] += 1;
     if (stage === 'VENDIDA' || stage === 'INSTALADA') {
       cerradas += 1;
       f.ventaAcumulada += p.distributorTotal ?? 0;
@@ -231,6 +237,7 @@ export interface DistributorFurnitureDTO {
   code: string;
   name: string;
   category: string;
+  lineId: string | null;
   width: number;
   height: number;
   depth: number;
@@ -243,6 +250,7 @@ export interface DistributorFurnitureDTO {
 }
 
 export interface DistributorCatalogDTO {
+  companyName: string;
   distributor: {
     id: string;
     name: string;
@@ -254,6 +262,8 @@ export interface DistributorCatalogDTO {
     discount: number;
   };
   furniture: DistributorFurnitureDTO[];
+  /** Líneas de producto activas (nivel 1 del filtro del catálogo) */
+  lines: { id: string; name: string }[];
   finishes: { id: string; name: string; bodyMaterial: string | null; frontMaterial: string | null }[];
   /** Cubiertas con precio de lista por metro lineal */
   countertops: { id: string; name: string; pricePerMl: number }[];
@@ -331,7 +341,7 @@ export function computeDistributorTotals(input: DistributorTotalsInput): Distrib
   for (const it of items) {
     units += it.qty;
     const list = it.furniture.listPrice[finish] ?? 0;
-    furnitureList += list * it.qty;
+    furnitureList = round2(furnitureList + round2(list * it.qty));
     furnitureCustomer += customerLine(list, it.qty, markup).total;
     if (it.furniture.appliesCountertop) mlReal += it.furniture.countertopWidthM * it.qty;
   }
@@ -342,10 +352,15 @@ export function computeDistributorTotals(input: DistributorTotalsInput): Distrib
           input.countertopMultipleM
         )
       : 0;
-  const countertopList = ml * (input.countertop?.pricePerMl ?? 0);
-  const listSubtotal = furnitureList + countertopList;
-  const listIva = listSubtotal * ivaRate;
-  const distSubtotal = listSubtotal * (1 - discount);
+  const countertopList = round2(ml * (input.countertop?.pricePerMl ?? 0));
+  const listSubtotal = round2(furnitureList + countertopList);
+  const listIva = round2(listSubtotal * ivaRate);
+  const listTotal = round2(listSubtotal + listIva);
+  const distFurniture = round2(furnitureList * (1 - discount));
+  const distCountertop = round2(countertopList * (1 - discount));
+  const distSubtotal = round2(distFurniture + distCountertop);
+  const distIva = round2(distSubtotal * ivaRate);
+  const distributorTotal = round2(distSubtotal + distIva);
   const customerSubtotal = round2(furnitureCustomer + round2(countertopList * (1 + markup)));
   const customerIva = round2(customerSubtotal * ivaRate);
   return {
@@ -355,8 +370,8 @@ export function computeDistributorTotals(input: DistributorTotalsInput): Distrib
     countertopList,
     listSubtotal,
     listIva,
-    listTotal: listSubtotal + listIva,
-    distributorTotal: distSubtotal * (1 + ivaRate),
+    listTotal,
+    distributorTotal,
     customerSubtotal,
     customerIva,
     customerTotal: round2(customerSubtotal + customerIva),

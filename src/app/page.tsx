@@ -1,18 +1,18 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, stalledThreshold } from '@/lib/store';
 import { useSession, homeForRole, hardRedirectToLogin } from '@/lib/use-session';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLE_LABELS } from '@/lib/types';
 import DashboardTab from '@/components/tabs/DashboardTab';
+import AgendaTab from '@/components/tabs/AgendaTab';
 import FurnitureTab from '@/components/tabs/FurnitureTab';
 import CatalogTab from '@/components/tabs/CatalogTab';
 import QuoterTab from '@/components/tabs/QuoterTab';
 import MaquilaTab from '@/components/tabs/MaquilaTab';
-import OptimizationTab from '@/components/tabs/OptimizationTab';
 import QuotesTab from '@/components/tabs/QuotesTab';
 import PaymentsTab from '@/components/tabs/PaymentsTab';
 import AftersalesTab from '@/components/tabs/AftersalesTab';
@@ -20,31 +20,49 @@ import ClientsTab from '@/components/tabs/ClientsTab';
 import DistributorsTab from '@/components/tabs/DistributorsTab';
 import SettingsTab from '@/components/tabs/SettingsTab';
 import ChangePasswordDialog from '@/components/account/change-password-dialog';
-import { Toaster } from '@/components/ui/sonner';
+import GlobalSearch from '@/components/layout/global-search';
 import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
-  LayoutDashboard,
+  AlertCircle,
   Armchair,
+  Banknote,
   Boxes,
   Calculator,
-  Scissors,
-  Layers,
+  CalendarDays,
   FileText,
-  Banknote,
-  LifeBuoy,
-  Users,
-  Store,
-  Settings2,
   Hammer,
+  LayoutDashboard,
+  LifeBuoy,
   Loader2,
   LogOut,
   KeyRound,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Scissors,
+  Search,
+  Settings2,
+  Store,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { overdueFollowUps, stalledClients } from '@/lib/crm';
-import { stalledThreshold } from '@/lib/store';
+import { useRef } from 'react';
 
-export type TabId = 'inicio' | 'muebles' | 'catalogo' | 'cotizador' | 'maquila' | 'optimizacion' | 'cotizaciones' | 'cobros' | 'posventa' | 'clientes' | 'distribuidores' | 'config';
+export type TabId =
+  | 'inicio'
+  | 'agenda'
+  | 'muebles'
+  | 'catalogo'
+  | 'cotizador'
+  | 'maquila'
+  | 'cotizaciones'
+  | 'cobros'
+  | 'posventa'
+  | 'clientes'
+  | 'distribuidores'
+  | 'config';
 
 export interface TabProps {
   onNavigate?: (tab: TabId, subTab?: string) => void;
@@ -52,34 +70,47 @@ export interface TabProps {
   initialSubTab?: string;
 }
 
-/* Solo los roles internos usan esta pantalla; el portal (CLIENTE y DISTRIBUIDOR) vive en /portal */
+type NavGroup = 'operacion' | 'cotizadores' | 'comercial' | 'admin';
+
+const GROUP_LABELS: Record<NavGroup, string> = {
+  operacion: 'Operación',
+  cotizadores: 'Cotizadores',
+  comercial: 'Comercial',
+  admin: 'Administración',
+};
+
 const INTERNAL_ROLES: UserRole[] = ['ADMIN', 'TIENDA'];
 
-/* Orden lógico: trabajo diario primero; lo que se configura una vez (muebles,
-   catálogo, parámetros) al final, tras el separador del nav. `roles` define
-   quién la ve: TIENDA opera el día a día; lo estructural es de ADMIN. */
-const TABS: { id: TabId; label: string; icon: React.ElementType; roles: UserRole[] }[] = [
-  { id: 'inicio', label: 'Inicio', icon: LayoutDashboard, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'cotizador', label: 'Cocinas', icon: Calculator, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'maquila', label: 'Maquila', icon: Scissors, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'optimizacion', label: 'Optimización', icon: Layers, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'cotizaciones', label: 'Cotizaciones', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'cobros', label: 'Cobros', icon: Banknote, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'posventa', label: 'Posventa', icon: LifeBuoy, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'clientes', label: 'Clientes (CRM)', icon: Users, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'distribuidores', label: 'Distribuidores', icon: Store, roles: ['ADMIN', 'TIENDA'] },
-  { id: 'muebles', label: 'Muebles', icon: Armchair, roles: ['ADMIN'] },
-  { id: 'catalogo', label: 'Catálogo', icon: Boxes, roles: ['ADMIN'] },
-  { id: 'config', label: 'Configuración', icon: Settings2, roles: ['ADMIN'] },
+const TABS: {
+  id: TabId;
+  label: string;
+  group: NavGroup;
+  icon: React.ElementType;
+  roles: UserRole[];
+}[] = [
+  { id: 'inicio', label: 'Inicio', group: 'operacion', icon: LayoutDashboard, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'agenda', label: 'Calendario', group: 'operacion', icon: CalendarDays, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'cotizaciones', label: 'Cotizaciones', group: 'operacion', icon: FileText, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'cobros', label: 'Cobros', group: 'operacion', icon: Banknote, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'posventa', label: 'Posventa', group: 'operacion', icon: LifeBuoy, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'cotizador', label: 'Cotizador', group: 'cotizadores', icon: Calculator, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'maquila', label: 'Maquila', group: 'cotizadores', icon: Scissors, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'clientes', label: 'Clientes (CRM)', group: 'comercial', icon: Users, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'distribuidores', label: 'Distribuidores', group: 'comercial', icon: Store, roles: ['ADMIN', 'TIENDA'] },
+  { id: 'muebles', label: 'Muebles', group: 'admin', icon: Armchair, roles: ['ADMIN'] },
+  { id: 'catalogo', label: 'Catálogo', group: 'admin', icon: Boxes, roles: ['ADMIN'] },
+  { id: 'config', label: 'Configuración', group: 'admin', icon: Settings2, roles: ['ADMIN'] },
 ];
 
-/* La pestaña va en la URL (#cotizaciones): al recargar o volver con el navegador se conserva.
-   Se lee una sola vez al arrancar; si el rol no la permite, la pantalla cae a Inicio. */
+const GROUPS_ORDER: NavGroup[] = ['operacion', 'cotizadores', 'comercial', 'admin'];
+
 function tabFromHash(): TabId | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash.replace('#', '');
   return TABS.some((t) => t.id === hash) ? (hash as TabId) : null;
 }
+
+const FIT_TABS = new Set<TabId>(['cotizador', 'maquila']);
 
 export default function Home() {
   const router = useRouter();
@@ -88,33 +119,38 @@ export default function Home() {
   const [activeSubTab, setActiveSubTab] = useState<string | undefined>(undefined);
   const [loggingOut, setLoggingOut] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const activeNavRef = useRef<HTMLButtonElement | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const fetchClients = useAppStore((s) => s.fetchClients);
   const catalog = useAppStore((s) => s.catalog);
   const quotations = useAppStore((s) => s.quotations);
   const clients = useAppStore((s) => s.clients);
+  const catalogError = useAppStore((s) => s.catalogError);
+  const quotationsError = useAppStore((s) => s.quotationsError);
+  const clientsError = useAppStore((s) => s.clientsError);
+  const navAlerts = useAppStore((s) => s.navAlerts);
+  const setNavAlerts = useAppStore((s) => s.setNavAlerts);
 
-  // Solo ADMIN y TIENDA ven la app interna. Antes solo se excluye a CLIENTE, así que un
-  // distribuidor que abría / veía el cascarón vacío con errores en vez de su portal.
   const isInternal = !!user && INTERNAL_ROLES.includes(user.role);
   const visibleTabs = TABS.filter((t) => !user || t.roles.includes(user.role));
-  // Una pestaña pedida que el rol no ve (p. ej. #muebles siendo TIENDA) cae a Inicio
   const activeTab: TabId =
     !user || TABS.find((t) => t.id === pickedTab)?.roles.includes(user.role) ? pickedTab : 'inicio';
+  const activeTabDef = TABS.find((t) => t.id === activeTab);
 
   useEffect(() => {
     if (activeTab !== 'inicio' || window.location.hash) {
       window.history.replaceState(null, '', `#${activeTab}`);
     }
-    // En pantallas angostas el menú se desplaza: la pestaña activa siempre queda a la vista
-    activeNavRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTab]);
 
   const navigate = (tab: TabId, subTab?: string) => {
     setActiveSubTab(subTab);
     setPickedTab(tab);
+    setMobileNavOpen(false);
   };
 
   useEffect(() => {
@@ -130,29 +166,41 @@ export default function Home() {
 
   useEffect(() => {
     if (!isInternal) return;
-    fetchCatalog();
-    fetchQuotations();
-    fetchClients();
-  }, [isInternal, fetchCatalog, fetchQuotations, fetchClients]);
+    void fetchCatalog();
+    void fetchQuotations();
+    void fetchClients();
+    // Cargar contadores de Cobros vencidos y Posventa para badges del menú
+    fetch('/api/dashboard', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.operations) {
+          setNavAlerts({
+            overduePaymentsCount: d.operations.overdueOrdersCount ?? 0,
+            openCasesCount: d.operations.openCasesCount ?? 0,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, [isInternal, fetchCatalog, fetchQuotations, fetchClients, setNavAlerts]);
 
   const overdueCount = overdueFollowUps(clients).length;
   const stalledCount = stalledClients(clients, stalledThreshold(catalog)).length;
   const solicitudesCount = quotations.filter((q) => q.status === 'SOLICITUD').length;
-  // Ventas de distribuidores esperando revisión de la fábrica
   const porAprobarCount = quotations.filter((q) => q.status === 'POR_APROBAR').length;
   const alertTotal = overdueCount + stalledCount;
 
-  /* Las ventas del portal pueden llegar mientras trabajas: refresco ligero cada 30 s
-     y al volver a la pestaña, con un aviso cuando entra una nueva. */
   const prevPorAprobar = useRef<number | null>(null);
   useEffect(() => {
     const prev = prevPorAprobar.current;
     prevPorAprobar.current = porAprobarCount;
     if (prev !== null && porAprobarCount > prev) {
       const n = porAprobarCount - prev;
-      toast.info(n === 1 ? 'Nueva venta de distribuidor por aprobar' : `${n} nuevas ventas de distribuidores por aprobar`, {
-        description: 'Ábrelas desde la pestaña Distribuidores.',
-      });
+      toast.info(
+        n === 1
+          ? 'Nueva venta de distribuidor por aprobar'
+          : `${n} nuevas ventas de distribuidores por aprobar`,
+        { description: 'Ábrelas desde la pestaña Distribuidores.' }
+      );
     }
   }, [porAprobarCount]);
 
@@ -171,17 +219,18 @@ export default function Home() {
 
   useEffect(() => {
     if (!isInternal || alertTotal === 0) {
-      document.title = 'Cotizador de Muebles';
+      document.title = catalog?.settings.companyName || 'Cotizador de Muebles';
       return;
     }
+    const base = catalog?.settings.companyName || 'Cotizador de Muebles';
     if (overdueCount > 0 && stalledCount > 0) {
-      document.title = `(${alertTotal}) Cotizador de Muebles`;
+      document.title = `(${alertTotal}) ${base}`;
     } else if (overdueCount > 0) {
-      document.title = `(${overdueCount} atrasados) Cotizador de Muebles`;
+      document.title = `(${overdueCount} atrasados) ${base}`;
     } else {
-      document.title = `(${stalledCount} sin contacto) Cotizador de Muebles`;
+      document.title = `(${stalledCount} sin contacto) ${base}`;
     }
-  }, [isInternal, alertTotal, overdueCount, stalledCount]);
+  }, [isInternal, alertTotal, overdueCount, stalledCount, catalog?.settings.companyName]);
 
   const logout = async () => {
     setLoggingOut(true);
@@ -220,18 +269,114 @@ export default function Home() {
     );
   }
 
+  const getBadge = (tabId: TabId) => {
+    if (tabId === 'clientes') {
+      if (overdueCount > 0) {
+        return { value: overdueCount, title: `${overdueCount} seguimiento(s) atrasado(s)`, cls: 'bg-red-500 text-white' };
+      }
+      if (stalledCount > 0) {
+        return { value: stalledCount, title: `${stalledCount} cliente(s) sin contacto`, cls: 'bg-orange-500 text-white' };
+      }
+      return null;
+    }
+    if (tabId === 'distribuidores' && porAprobarCount > 0) {
+      return { value: porAprobarCount, title: `${porAprobarCount} venta(s) de distribuidores por aprobar`, cls: 'bg-violet-500 text-white' };
+    }
+    if (tabId === 'cotizaciones' && solicitudesCount + porAprobarCount > 0) {
+      return {
+        value: solicitudesCount + porAprobarCount,
+        title:
+          solicitudesCount > 0 && porAprobarCount > 0
+            ? `${solicitudesCount} solicitud(es) del portal y ${porAprobarCount} venta(s) por aprobar`
+            : porAprobarCount > 0
+              ? `${porAprobarCount} venta(s) de distribuidores por aprobar`
+              : `${solicitudesCount} solicitud(es) del portal por atender`,
+        cls: porAprobarCount > 0 ? 'bg-violet-500 text-white' : 'bg-indigo-500 text-white',
+      };
+    }
+    if (tabId === 'cobros' && navAlerts.overduePaymentsCount > 0) {
+      return {
+        value: navAlerts.overduePaymentsCount,
+        title: `${navAlerts.overduePaymentsCount} pedido(s) con pagos vencidos`,
+        cls: 'bg-rose-500 text-white',
+      };
+    }
+    if (tabId === 'posventa' && navAlerts.openCasesCount > 0) {
+      return {
+        value: navAlerts.openCasesCount,
+        title: `${navAlerts.openCasesCount} caso(s) de posventa abiertos`,
+        cls: 'bg-amber-500 text-white',
+      };
+    }
+    return null;
+  };
+
+  const renderNavGroups = (collapsed: boolean) => (
+    <div className="flex flex-col gap-4 py-3">
+      {GROUPS_ORDER.map((group) => {
+        const items = visibleTabs.filter((t) => t.group === group);
+        if (items.length === 0) return null;
+        return (
+          <div key={group} className="space-y-0.5 px-2">
+            {!collapsed && (
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                {GROUP_LABELS[group]}
+              </p>
+            )}
+            {items.map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.id;
+              const badge = getBadge(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => navigate(t.id)}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={badge ? `${t.label}, ${badge.title}` : t.label}
+                  title={collapsed ? (badge ? `${t.label} (${badge.value})` : t.label) : badge?.title}
+                  className={cn(
+                    'relative w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
+                    collapsed && 'justify-center px-0',
+                    active
+                      ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                      : 'border border-transparent text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+                  )}
+                >
+                  <Icon className={cn('w-4 h-4 shrink-0', active ? 'text-amber-600' : 'text-stone-500')} />
+                  {!collapsed && <span className="truncate flex-1 text-left text-[13px]">{t.label}</span>}
+                  {badge && badge.value > 0 && (
+                    <span
+                      className={cn(
+                        'inline-flex min-w-[1.2rem] items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-[1.15rem]',
+                        badge.cls,
+                        collapsed && 'absolute -top-0.5 -right-0.5 min-w-[1rem] leading-4 text-[9px]'
+                      )}
+                    >
+                      {badge.value > 99 ? '99+' : badge.value}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   const renderTab = () => {
     const props: TabProps = { onNavigate: navigate, initialSubTab: activeSubTab };
     const allowed = (id: TabId) => visibleTabs.some((t) => t.id === id);
     switch (activeTab) {
       case 'inicio':
         return <DashboardTab {...props} />;
+      case 'agenda':
+        return <AgendaTab {...props} />;
       case 'cotizador':
         return <QuoterTab {...props} />;
       case 'maquila':
         return <MaquilaTab {...props} />;
-      case 'optimizacion':
-        return <OptimizationTab {...props} />;
       case 'cotizaciones':
         return <QuotesTab {...props} />;
       case 'cobros':
@@ -251,131 +396,168 @@ export default function Home() {
     }
   };
 
+  const syncError = catalogError || quotationsError || clientsError;
+
   return (
-    <div className="min-h-screen flex flex-col">
-      <Toaster richColors position="bottom-right" />
-
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="flex items-center gap-3 h-14">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-amber-600 text-white shrink-0">
-              <Hammer className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold leading-tight truncate">
-                {catalog?.settings.companyName || 'Cotizador de Muebles'}
-              </h1>
-              <p className="text-[11px] sm:text-xs text-stone-500 leading-tight hidden sm:block">
-                Despieces · Herrajes · Cotizaciones · Producción
-              </p>
-            </div>
-            <div className="ml-auto flex items-center gap-2 text-xs text-stone-500">
-              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">
-                {catalog ? catalog.furniture.filter((f) => f.active).length : '—'} muebles
-              </span>
-              <span className="hidden md:inline rounded-full bg-stone-100 px-2.5 py-1">
-                {quotations.length} cotizaci{quotations.length === 1 ? 'ón' : 'ones'}
-              </span>
-              <span
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-800"
-                title={`${user.name} · ${USER_ROLE_LABELS[user.role]}`}
-              >
-                <span className="font-semibold truncate max-w-[10rem]">{user.name}</span>
-                <span className="text-amber-600/80">·</span>
-                <span className="text-amber-700">{USER_ROLE_LABELS[user.role]}</span>
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setPasswordOpen(true)}
-                title="Cambiar contraseña"
-                aria-label="Cambiar contraseña"
-                className="h-8 w-8 text-stone-500 hover:text-stone-800"
-              >
-                <KeyRound className="w-4 h-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={logout}
-                disabled={loggingOut}
-                title="Cerrar sesión"
-                aria-label="Cerrar sesión"
-                className="h-8 w-8 text-stone-500 hover:text-stone-800"
-              >
-                {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
-              </Button>
-              <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
-            </div>
+    <div className="min-h-screen flex bg-stone-50">
+      {/* Sidebar escritorio colapsable */}
+      <aside
+        aria-label="Navegación principal"
+        className={cn(
+          'hidden lg:flex flex-col shrink-0 border-r border-stone-200 bg-white sticky top-0 h-screen transition-[width] duration-200',
+          sidebarCollapsed ? 'w-16' : 'w-56'
+        )}
+      >
+        <div className={cn('flex items-center gap-2 h-14 px-3 border-b border-stone-200', sidebarCollapsed && 'flex-col justify-center gap-1 px-0 h-auto py-2.5')}>
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-600 text-white shrink-0">
+            <Hammer className="w-4 h-4" />
           </div>
-          <nav aria-label="Navegación principal" className="flex gap-1 overflow-x-auto no-scrollbar -mb-px pb-0">
-            {visibleTabs.map((t) => {
-              const Icon = t.icon;
-              const active = activeTab === t.id;
-              const badge =
-                t.id === 'clientes'
-                  ? overdueCount > 0
-                    ? { value: overdueCount, title: `${overdueCount} seguimiento(s) atrasado(s)`, cls: 'bg-red-500 text-white' }
-                    : stalledCount > 0
-                      ? { value: stalledCount, title: `${stalledCount} cliente(s) sin contacto`, cls: 'bg-orange-500 text-white' }
-                      : null
-                  : t.id === 'distribuidores' && porAprobarCount > 0
-                    ? { value: porAprobarCount, title: `${porAprobarCount} venta(s) de distribuidores por aprobar`, cls: 'bg-violet-500 text-white' }
-                    : t.id === 'cotizaciones' && solicitudesCount > 0
-                      ? { value: solicitudesCount, title: `${solicitudesCount} solicitud(es) del portal por atender`, cls: 'bg-indigo-500 text-white' }
-                      : null;
-              return (
-                <Fragment key={t.id}>
-                  {t.id === 'muebles' && (
-                    <span
-                      aria-hidden="true"
-                      className="mx-1.5 h-6 w-px shrink-0 self-center bg-stone-200"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    ref={active ? activeNavRef : undefined}
-                    onClick={() => navigate(t.id)}
-                    aria-current={active ? 'page' : undefined}
-                    aria-label={badge ? `${t.label}, ${badge.title}` : undefined}
-                    title={badge?.title}
-                    className={cn(
-                      'flex items-center gap-1.5 px-3 sm:px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-t-md shrink-0',
-                      active
-                        ? 'border-amber-600 text-amber-700 bg-amber-50/60'
-                        : 'border-transparent text-stone-500 hover:text-stone-800 hover:bg-stone-50'
-                    )}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {t.label}
-                    {badge && badge.value > 0 && (
-                      <span
-                        className={cn(
-                          'ml-0.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-5',
-                          badge.cls
-                        )}
-                      >
-                        {badge.value > 99 ? '99+' : badge.value}
-                      </span>
-                    )}
-                  </button>
-                </Fragment>
-              );
-            })}
-          </nav>
+          {!sidebarCollapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold leading-tight truncate text-stone-900">
+                {catalog?.settings.companyName || 'Cotizador'}
+              </p>
+              <p className="text-[10px] text-stone-400 truncate">CRM & Producción</p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            title={sidebarCollapsed ? 'Expandir menú' : 'Contraer menú'}
+            aria-label={sidebarCollapsed ? 'Expandir menú' : 'Contraer menú'}
+            className="flex items-center justify-center rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-800 transition-colors shrink-0"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </div>
-      </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-6">{renderTab()}</main>
+        <div className="flex-1 overflow-y-auto">{renderNavGroups(sidebarCollapsed)}</div>
+      </aside>
 
-      <footer className="mt-auto bg-white border-t border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-stone-500">
-          <span>
-            {catalog?.settings.companyName || 'Cotizador de Muebles'} · Precios en MXN · IVA {((catalog?.settings.ivaRate ?? 0.16) * 100).toFixed(0)}%
-          </span>
-          <span>Datos persistidos localmente · Factor de venta {catalog?.settings.saleFactor ?? 6.7}</span>
-        </div>
-      </footer>
+      {/* Sidebar móvil (Sheet) */}
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent side="left" className="w-64 p-0 flex flex-col">
+          <SheetHeader className="h-14 px-4 border-b border-stone-200 flex-row items-center gap-2.5 space-y-0">
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-600 text-white shrink-0">
+              <Hammer className="w-4 h-4" />
+            </div>
+            <SheetTitle className="text-sm font-bold truncate">
+              {catalog?.settings.companyName || 'Cotizador de Muebles'}
+            </SheetTitle>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto">{renderNavGroups(false)}</div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Contenido principal */}
+      <div className={cn('flex-1 min-w-0 flex flex-col', FIT_TABS.has(activeTab) && 'lg:h-screen lg:overflow-hidden')}>
+        <header className="sticky top-0 z-40 h-14 bg-white/95 backdrop-blur border-b border-stone-200 px-4 flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden h-8 w-8 text-stone-600"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Abrir menú"
+          >
+            <Menu className="w-5 h-5" />
+          </Button>
+
+          <h1 className="text-sm sm:text-base font-bold text-stone-900 truncate">
+            {activeTabDef?.label ?? 'Inicio'}
+          </h1>
+
+          {/* Botón buscador global Cmd+K */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="ml-auto sm:ml-4 flex items-center gap-2 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs text-stone-500 hover:bg-stone-100 hover:text-stone-800 transition-colors max-w-[220px] sm:flex-1"
+            aria-label="Abrir buscador global"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" aria-hidden />
+            <span className="hidden sm:inline truncate">Buscar folio, cliente…</span>
+            <kbd className="ml-auto hidden sm:inline-flex items-center rounded border border-stone-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+              ⌘K
+            </kbd>
+          </button>
+
+          <div className="sm:ml-auto flex items-center gap-2 text-xs text-stone-500">
+            <span
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-800"
+              title={`${user.name} · ${USER_ROLE_LABELS[user.role]}`}
+            >
+              <span className="font-semibold truncate max-w-[9rem]">{user.name}</span>
+              <span className="text-amber-600/80">·</span>
+              <span className="text-amber-700">{USER_ROLE_LABELS[user.role]}</span>
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setPasswordOpen(true)}
+              title="Cambiar contraseña"
+              aria-label="Cambiar contraseña"
+              className="h-8 w-8 text-stone-500 hover:text-stone-800"
+            >
+              <KeyRound className="w-4 h-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={logout}
+              disabled={loggingOut}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="h-8 gap-1.5 text-stone-500 hover:text-stone-800"
+            >
+              {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
+              <span className="hidden sm:inline text-xs font-medium">Salir</span>
+            </Button>
+          </div>
+        </header>
+        <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
+
+        <main className={cn('flex-1 w-full max-w-7xl mx-auto px-4 py-6 space-y-4', FIT_TABS.has(activeTab) && 'lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:space-y-0 lg:pb-4')}>
+          {syncError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+                {syncError}. Algunos datos podrían no estar actualizados.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs border-red-200 text-red-700 hover:bg-red-100"
+                onClick={() => {
+                  if (catalogError) void fetchCatalog();
+                  if (quotationsError) void fetchQuotations();
+                  if (clientsError) void fetchClients();
+                }}
+              >
+                Reintentar
+              </Button>
+            </div>
+          )}
+
+          {renderTab()}
+        </main>
+
+        <footer className="mt-auto shrink-0 bg-white border-t border-stone-200">
+          <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-stone-500">
+            <span>
+              {catalog?.settings.companyName || 'Cotizador de Muebles'} · Precios en MXN · IVA{' '}
+              {((catalog?.settings.ivaRate ?? 0.16) * 100).toFixed(0)}%
+            </span>
+            <span>
+              Datos persistidos localmente · Factor de venta {catalog?.settings.saleFactor ?? 7.5}
+            </span>
+          </div>
+        </footer>
+      </div>
+
+      <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} onNavigate={navigate} />
     </div>
   );
 }

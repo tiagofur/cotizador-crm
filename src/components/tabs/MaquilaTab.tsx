@@ -17,6 +17,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TabProps } from '@/app/page';
 import { useAppStore, settingsLike } from '@/lib/store';
+import { loadDraft, saveDraft, clearDraft } from '@/lib/draft-storage';
+import ClientCombobox from '@/components/crm/client-combobox';
 import {
   computeMaquilaTotals,
   frozenMaterialCosts,
@@ -25,21 +27,37 @@ import {
   type MaquilaLineLike,
   type MaquilaPieceLike,
 } from '@/lib/maquila-pricing';
-import type { QuotationInput, ClientDTO, MaterialDTO } from '@/lib/types';
+import {
+  cutPlanConfigFromSettings,
+  optimizeCutPlan,
+  type CutInputRow,
+  type CutPlanResult,
+} from '@/lib/optimizer';
+import { round2 } from '@/lib/num';
+import { buildMaquilaPiecesCsv } from '@/lib/maquila-csv';
+import type { CutPlanConfigInput, QuotationInput, MaterialDTO, SettingsDTO } from '@/lib/types';
 import { money, num, formatDate } from '@/lib/format';
 import { toast } from 'sonner';
 import {
+  AlertTriangle,
+  ArrowRight,
   Calculator,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
   FileDown,
   FileUp,
   Layers,
   Loader2,
   Package,
   Plus,
+  RefreshCw,
   Scissors,
   Search,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -47,6 +65,14 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -61,6 +87,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import PiecesEditor, { type PieceDraft } from '@/components/maquila/pieces-editor';
+import { CutBoardSvg } from '@/components/optimization/cut-board-svg';
 import { cn } from '@/lib/utils';
 
 /** Normaliza texto para búsqueda (minúsculas y sin acentos) */
@@ -83,11 +110,105 @@ function parsePositive(s: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function parseNonNeg(s: string, fallback: number): number {
+  const trimmed = s.trim();
+  if (!trimmed) return fallback;
+  const n = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+interface CutParamDraft {
+  sawKerfMm: string;
+  trimMarginMm: string;
+  edgeBandThicknessMm: string;
+  minRemnantWidthMm: string;
+  minRemnantLengthMm: string;
+  deductEdgeBand: boolean;
+  allowRotationNoGrain: boolean;
+}
+
+function defaultCutParamsFrom(settings?: Partial<SettingsDTO> | null): CutParamDraft {
+  return {
+    sawKerfMm: String(settings?.sawKerfMm ?? 4),
+    trimMarginMm: String(settings?.trimMarginMm ?? 10),
+    edgeBandThicknessMm: String(settings?.edgeBandThicknessMm ?? 1),
+    minRemnantWidthMm: String(settings?.minRemnantWidthMm ?? 400),
+    minRemnantLengthMm: String(settings?.minRemnantLengthMm ?? 600),
+    deductEdgeBand: true,
+    allowRotationNoGrain: true,
+  };
+}
+
+function parseCutParams(draft: CutParamDraft, settings?: Partial<SettingsDTO> | null): CutPlanConfigInput {
+  return {
+    sawKerfMm: parseNonNeg(draft.sawKerfMm, settings?.sawKerfMm ?? 4),
+    trimMarginMm: parseNonNeg(draft.trimMarginMm, settings?.trimMarginMm ?? 10),
+    edgeBandThicknessMm: parseNonNeg(draft.edgeBandThicknessMm, settings?.edgeBandThicknessMm ?? 1),
+    minRemnantWidthMm: Math.round(parseNonNeg(draft.minRemnantWidthMm, settings?.minRemnantWidthMm ?? 400)),
+    minRemnantLengthMm: Math.round(parseNonNeg(draft.minRemnantLengthMm, settings?.minRemnantLengthMm ?? 600)),
+    deductEdgeBand: draft.deductEdgeBand,
+    allowRotationNoGrain: draft.allowRotationNoGrain,
+  };
+}
+
+/** Filas no vacías del editor de despiece */
+function activePiecesFrom(pieces: PieceDraft[]): PieceDraft[] {
+  return pieces.filter(
+    (p) => p.name.trim() || p.materialId || parsePositive(p.length) > 0 || parsePositive(p.width) > 0
+  );
+}
+
+/** Firma determinista del despiece y parámetros de corte para detectar cambios tras optimizar */
+function piecesSignature(pieces: PieceDraft[], cutCfg: CutPlanConfigInput): string {
+  return JSON.stringify({
+    pieces: activePiecesFrom(pieces).map((p) => [
+      p.name.trim(),
+      Math.max(1, Math.round(parsePositive(p.qty) || 1)),
+      parsePositive(p.length),
+      parsePositive(p.width),
+      p.materialId,
+      p.grain ? 1 : 0,
+      p.bandL1 ? 1 : 0,
+      p.bandL2 ? 1 : 0,
+      p.bandA1 ? 1 : 0,
+      p.bandA2 ? 1 : 0,
+    ]),
+    cutCfg: [
+      cutCfg.sawKerfMm ?? 4,
+      cutCfg.trimMarginMm ?? 10,
+      cutCfg.edgeBandThicknessMm ?? 1,
+      cutCfg.minRemnantWidthMm ?? 400,
+      cutCfg.minRemnantLengthMm ?? 600,
+      cutCfg.deductEdgeBand ? 1 : 0,
+      cutCfg.allowRotationNoGrain ? 1 : 0,
+    ],
+  });
+}
+
+const MAQUILA_DRAFT_KEY = 'nahu:draft:maquila:v1';
+
+interface MaquilaDraft {
+  mode: 'despiece' | 'tableros';
+  pieces: PieceDraft[];
+  lines: LineDraft[];
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  title: string;
+  notes: string;
+  cutQty: string;
+  cutParams: CutParamDraft;
+}
+
 export default function MaquilaTab({ onNavigate }: TabProps) {
   const catalog = useAppStore((s) => s.catalog);
   const fetchQuotations = useAppStore((s) => s.fetchQuotations);
   const editingQuotation = useAppStore((st) => st.editingQuotation);
   const setEditingQuotation = useAppStore((st) => st.setEditingQuotation);
+  const maquilaClientId = useAppStore((s) => s.maquilaClientId);
+  const setMaquilaClientId = useAppStore((s) => s.setMaquilaClientId);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   /* ----- cliente ----- */
   const clients = useAppStore((s) => s.clients);
@@ -110,6 +231,13 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [pieces, setPieces] = useState<PieceDraft[]>([]);
+  const [optimizedPlan, setOptimizedPlan] = useState<CutPlanResult | null>(null);
+  const [optimizedSignature, setOptimizedSignature] = useState<string | null>(null);
+  const [optimizationErrors, setOptimizationErrors] = useState<string[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewSheetIndex, setPreviewSheetIndex] = useState(0);
+  const [cutParamsOpen, setCutParamsOpen] = useState(false);
+  const [cutParams, setCutParams] = useState<CutParamDraft>(() => defaultCutParamsFrom(null));
 
   /* ----- servicios y tarifas ----- */
   const [cutQty, setCutQty] = useState('');
@@ -127,6 +255,83 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     void fetchClients();
   }, [fetchClients]);
 
+  /* «Cotizar maquila» desde la ficha de un cliente del CRM */
+  useEffect(() => {
+    if (!maquilaClientId) return;
+    if (clients.some((c) => c.id === maquilaClientId)) {
+      setClientId(maquilaClientId);
+      setMaquilaClientId(null);
+    }
+  }, [maquilaClientId, clients, setMaquilaClientId]);
+
+  /* Borrador automático en localStorage (solo cuando no se edita un documento existente) */
+  const draftLoadedRef = useRef(false);
+  useEffect(() => {
+    if (draftLoadedRef.current || editingQuotation) return;
+    draftLoadedRef.current = true;
+    const d = loadDraft<MaquilaDraft>(MAQUILA_DRAFT_KEY);
+    if (!d) return;
+    const hasContent =
+      (Array.isArray(d.pieces) && d.pieces.length > 0) ||
+      (Array.isArray(d.lines) && d.lines.length > 0) ||
+      !!d.title?.trim() ||
+      !!d.clientName?.trim() ||
+      !!d.notes?.trim();
+    if (!hasContent) return;
+    if (d.mode === 'despiece' || d.mode === 'tableros') setMode(d.mode);
+    if (Array.isArray(d.pieces)) setPieces(d.pieces);
+    if (Array.isArray(d.lines)) setLines(d.lines);
+    if (d.clientId) setClientId(d.clientId);
+    if (d.clientName) setClientName(d.clientName);
+    if (d.clientPhone) setClientPhone(d.clientPhone);
+    if (d.clientEmail) setClientEmail(d.clientEmail);
+    if (d.title) setTitle(d.title);
+    if (d.notes) setNotes(d.notes);
+    if (d.cutQty) setCutQty(d.cutQty);
+    if (d.cutParams) setCutParams(d.cutParams);
+    setDraftRestored(true);
+  }, [editingQuotation]);
+
+  useEffect(() => {
+    if (!draftLoadedRef.current || editingQuotation) return;
+    const hasContent =
+      pieces.length > 0 ||
+      lines.length > 0 ||
+      title.trim().length > 0 ||
+      clientName.trim().length > 0 ||
+      notes.trim().length > 0;
+    if (!hasContent) {
+      clearDraft(MAQUILA_DRAFT_KEY);
+      return;
+    }
+    saveDraft<MaquilaDraft>(MAQUILA_DRAFT_KEY, {
+      mode,
+      pieces,
+      lines,
+      clientId,
+      clientName,
+      clientPhone,
+      clientEmail,
+      title,
+      notes,
+      cutQty,
+      cutParams,
+    });
+  }, [
+    editingQuotation,
+    mode,
+    pieces,
+    lines,
+    clientId,
+    clientName,
+    clientPhone,
+    clientEmail,
+    title,
+    notes,
+    cutQty,
+    cutParams,
+  ]);
+
   /** Al elegir un cliente registrado, autocompleta nombre/tel/correo */
   useEffect(() => {
     if (selectedClient) {
@@ -143,6 +348,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
       initialized.current = true;
       setCutRateStr(String(catalog.settings.cutCostPerPass ?? 0));
       setBandRateStr(String(catalog.settings.edgeBandServiceCostMl ?? 0));
+      setCutParams(defaultCutParamsFrom(catalog.settings));
     }
   }, [catalog]);
 
@@ -195,6 +401,10 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     setCutRateStr(String(eq.cutUnitCost));
     setBandRateStr(String(eq.edgeBandUnitCost));
     setPricingMode('keep');
+    setOptimizationErrors([]);
+    setOptimizedPlan(null);
+    setPreviewOpen(false);
+    setPreviewSheetIndex(0);
 
     // Las líneas derivadas/estimadas se hidratan SIEMPRE: al cambiar a Tableros
     // la tienda encuentra las hojas estimadas precargadas y solo ajusta a las reales
@@ -217,49 +427,166 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     }
 
     if (eq.maquilaPieces?.length) {
-      // Documento con despiece: hojas/pasadas son estimadas hasta que la tienda las ajuste
+      const hydratedPieces: PieceDraft[] = eq.maquilaPieces.map((p) => ({
+        name: p.name,
+        qty: String(p.qty),
+        length: String(p.length),
+        width: String(p.width),
+        materialId: p.materialId ?? '',
+        grain: p.grain,
+        bandL1: p.bandL1,
+        bandL2: p.bandL2,
+        bandA1: p.bandA1,
+        bandA2: p.bandA2,
+        notes: p.notes ?? '',
+      }));
+      setPieces(hydratedPieces);
+      if (!eq.sheetsEstimated && !eq.cutsEstimated && drafts.length > 0) {
+        // Documento ya optimizado: abre directo en Tableros respetando hojas y pasadas reales
+        const hydratedCutDraft = defaultCutParamsFrom(catalog.settings);
+        setCutParams(hydratedCutDraft);
+        setMode('tableros');
+        setCutQty(eq.cutQty > 0 ? String(eq.cutQty) : '');
+        setOptimizedSignature(piecesSignature(hydratedPieces, parseCutParams(hydratedCutDraft, catalog.settings)));
+        return;
+      }
+      // Documento estimado (borrador legado o solicitud del portal): guiar a optimizar
       setMode('despiece');
-      setPieces(
-        eq.maquilaPieces.map((p) => ({
-          name: p.name,
-          qty: String(p.qty),
-          length: String(p.length),
-          width: String(p.width),
-          materialId: p.materialId ?? '',
-          grain: p.grain,
-          bandL1: p.bandL1,
-          bandL2: p.bandL2,
-          bandA1: p.bandA1,
-          bandA2: p.bandA2,
-          notes: p.notes ?? '',
-        }))
-      );
-      // cutQty vacío si es estimado: en despiece, vacío = usar el estimado
       setCutQty(eq.cutQty > 0 && !eq.cutsEstimated ? String(eq.cutQty) : '');
+      setOptimizedSignature(null);
       return;
     }
 
     setMode('tableros');
     setPieces([]);
+    setOptimizedSignature(null);
     setCutQty(eq.cutQty > 0 ? String(eq.cutQty) : '');
   }, [editingQuotation, materialById, catalog]);
 
-  /* Puente despiece → tableros: precarga pasadas estimadas y avisa qué ajustar */
-  const bridgeCutRef = useRef<string>('');
   function switchMode(next: 'despiece' | 'tableros') {
     if (next === mode) return;
-    if (next === 'tableros' && editingQuotation?.kind === 'MAQUILA' && editingQuotation.maquilaPieces.length) {
-      if (!cutQty.trim() && (editingQuotation.cutQty ?? 0) > 0) {
-        bridgeCutRef.current = String(editingQuotation.cutQty);
-        setCutQty(bridgeCutRef.current);
-      }
-      toast.info('Hojas y pasadas estimadas precargadas — reemplázalas por las reales del optimizador');
-    } else if (next === 'despiece' && bridgeCutRef.current && cutQty === bridgeCutRef.current) {
-      // Volvió sin tocar: quita el estimado precargado para no marcarlo como real
-      bridgeCutRef.current = '';
-      setCutQty('');
-    }
     setMode(next);
+  }
+
+  /* ----- estado de optimización respecto al despiece y parámetros actuales ----- */
+  const parsedCutOverrides = useMemo(
+    () => parseCutParams(cutParams, catalog?.settings),
+    [cutParams, catalog?.settings]
+  );
+  const activePieces = useMemo(() => activePiecesFrom(pieces), [pieces]);
+  const currentPiecesSig = useMemo(
+    () => piecesSignature(pieces, parsedCutOverrides),
+    [pieces, parsedCutOverrides]
+  );
+  const isOptimizationStale =
+    activePieces.length > 0 && optimizedSignature !== null && currentPiecesSig !== optimizedSignature;
+  const needsOptimization =
+    activePieces.length > 0 && (optimizedSignature === null || isOptimizationStale);
+
+  /* ----- optimizar despiece y convertir a tableros completos ----- */
+  function handleOptimizeAndConvert() {
+    if (activePieces.length === 0) {
+      toast.error('Captura o importa al menos una pieza para optimizar');
+      return;
+    }
+
+    const errors: string[] = [];
+    const rows: CutInputRow[] = [];
+
+    pieces.forEach((p, idx) => {
+      const hasData = p.name.trim() || p.materialId || parsePositive(p.length) > 0 || parsePositive(p.width) > 0;
+      if (!hasData) return;
+      const rowNum = idx + 1;
+      const length = parsePositive(p.length);
+      const width = parsePositive(p.width);
+      if (length <= 0 || width <= 0) {
+        errors.push(`Pieza ${rowNum}: captura largo y ancho en mm`);
+        return;
+      }
+      const mat = p.materialId ? pricedMaterialById[p.materialId] : undefined;
+      if (!p.materialId || !mat) {
+        errors.push(`Pieza ${rowNum}: selecciona un material válido`);
+        return;
+      }
+      if (!(mat.sheetCost && mat.sheetCost > 0)) {
+        errors.push(`Pieza ${rowNum}: «${mat.name}» no tiene precio de hoja capturado`);
+        return;
+      }
+      if (!(mat.sheetWidth && mat.sheetWidth > 0 && mat.sheetLength && mat.sheetLength > 0)) {
+        errors.push(`Pieza ${rowNum}: «${mat.name}» no tiene medidas de hoja capturadas`);
+        return;
+      }
+      rows.push({
+        name: p.name.trim() || `Pieza ${rowNum}`,
+        code: null,
+        qty: Math.max(1, Math.round(parsePositive(p.qty) || 1)),
+        length,
+        width,
+        materialId: p.materialId,
+        material: {
+          id: mat.id,
+          name: mat.name,
+          sheetWidth: mat.sheetWidth,
+          sheetLength: mat.sheetLength,
+          sheetCost: mat.sheetCost,
+          isMaderado: mat.isMaderado,
+        },
+        grain: p.grain,
+        bandL1: p.bandL1,
+        bandL2: p.bandL2,
+        bandA1: p.bandA1,
+        bandA2: p.bandA2,
+      });
+    });
+
+    if (errors.length > 0) {
+      setOptimizationErrors(errors);
+      toast.error(errors[0]);
+      return;
+    }
+
+    const cfg = cutPlanConfigFromSettings(catalog?.settings, parsedCutOverrides);
+    const result = optimizeCutPlan(rows, cfg);
+
+    if (result.issues.length > 0) {
+      const formattedIssues = result.issues.map((iss) => {
+        const pieceList =
+          iss.pieceNames.slice(0, 4).join(', ') +
+          (iss.pieceNames.length > 4 ? ` y ${iss.pieceNames.length - 4} más` : '');
+        const reason =
+          iss.kind === 'NO_MATERIAL'
+            ? 'sin material asignado'
+            : iss.kind === 'NO_SHEET_DIMS'
+              ? 'material sin medidas de hoja'
+              : 'no cabe en la hoja útil';
+        return `${iss.materialName}: ${pieceList} — ${reason}${iss.detail ? ` (${iss.detail})` : ''}`;
+      });
+      setOptimizationErrors(formattedIssues);
+      toast.error('Hay piezas que no caben o tienen errores de material');
+      return;
+    }
+
+    if (result.stats.length === 0) {
+      setOptimizationErrors(['No se pudieron calcular tableros con las piezas capturadas.']);
+      return;
+    }
+
+    setOptimizationErrors([]);
+    setOptimizedPlan(result);
+    setOptimizedSignature(currentPiecesSig);
+    setPreviewSheetIndex(0);
+    setLines(
+      result.stats.map((s) => ({
+        materialId: s.materialId,
+        sheets: String(s.sheets),
+        ml: s.edgeBandMl > 0 ? String(round2(s.edgeBandMl)) : '',
+      }))
+    );
+    setCutQty(String(result.totals.passes));
+    setMode('tableros');
+    toast.success(
+      `Optimizado: ${result.totals.sheets} ${result.totals.sheets === 1 ? 'tablero completo' : 'tableros completos'} · ${result.totals.passes} pasadas · ${num(result.totals.yieldPercent, 1)}% aprovechamiento`
+    );
   }
 
   /* ----- despiece: plan de materiales estimado en vivo ----- */
@@ -339,7 +666,8 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     clientName.trim().length > 0 &&
     totals.perLine.length > 0 &&
     !saving &&
-    (mode === 'tableros' || pieces.some((p) => p.name.trim() && p.materialId && parsePositive(p.length) > 0 && parsePositive(p.width) > 0));
+    mode === 'tableros' &&
+    !needsOptimization;
 
   /* ----- operaciones de líneas (modo tableros) ----- */
   function addMaterial(id: string) {
@@ -400,12 +728,20 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
   }
 
   function resetForm() {
+    clearDraft(MAQUILA_DRAFT_KEY);
+    setDraftRestored(false);
     setEditingQuotation(null);
     hydratedIdRef.current = null;
     setTitle('');
     setMode('despiece');
     setPieces([]);
     setLines([]);
+    setOptimizedPlan(null);
+    setOptimizedSignature(null);
+    setOptimizationErrors([]);
+    setPreviewOpen(false);
+    setPreviewSheetIndex(0);
+    setCutParamsOpen(false);
     setCutQty('');
     setClientId('none');
     setClientName('');
@@ -417,6 +753,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     if (catalog) {
       setCutRateStr(String(catalog.settings.cutCostPerPass ?? 0));
       setBandRateStr(String(catalog.settings.edgeBandServiceCostMl ?? 0));
+      setCutParams(defaultCutParamsFrom(catalog.settings));
     }
   }
 
@@ -424,8 +761,24 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
     if (!canSave) return;
     setSaving(true);
     try {
-      const esDespiece = mode === 'despiece';
-      const cutCapturado = cutQty.trim() !== '';
+      const cleanLines = lines.map((l) => ({
+        materialId: l.materialId,
+        sheetsQty: Math.max(0, Math.round(parsePositive(l.sheets))),
+        edgeBandMl: parsePositive(l.ml),
+      }));
+      const cleanPieces = activePieces.map((p) => ({
+        name: p.name.trim(),
+        qty: Math.max(1, Math.round(parsePositive(p.qty) || 1)),
+        length: parsePositive(p.length),
+        width: parsePositive(p.width),
+        materialId: p.materialId,
+        grain: p.grain,
+        bandL1: p.bandL1,
+        bandL2: p.bandL2,
+        bandA1: p.bandA1,
+        bandA2: p.bandA2,
+        notes: p.notes.trim() || null,
+      }));
       const payload: QuotationInput = {
         clientId: clientId !== 'none' ? clientId : null,
         clientName: clientName.trim(),
@@ -437,36 +790,18 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
         finish: 'BLANCO',
         applyDistributor: false,
         items: [],
-        ...(esDespiece
+        maquilaLines: cleanLines,
+        cutQty: Math.round(parsePositive(cutQty)),
+        ...(cleanPieces.length > 0
           ? {
-              maquilaPieces: pieces
-                // Solo se descartan filas vacías; una pieza con datos y sin material la rechaza el
-                // servidor con su número, en vez de perderse sin aviso
-                .filter((p) => p.name.trim() || p.materialId || parsePositive(p.length) > 0 || parsePositive(p.width) > 0)
-                .map((p) => ({
-                  name: p.name.trim(),
-                  qty: Math.max(1, Math.round(parsePositive(p.qty) || 1)),
-                  length: parsePositive(p.length),
-                  width: parsePositive(p.width),
-                  materialId: p.materialId,
-                  grain: p.grain,
-                  bandL1: p.bandL1,
-                  bandL2: p.bandL2,
-                  bandA1: p.bandA1,
-                  bandA2: p.bandA2,
-                  notes: p.notes.trim() || null,
-                })),
-              cutQty: cutCapturado ? parsePositive(cutQty) : undefined,
-              cutsAreReal: cutCapturado,
+              maquilaPieces: cleanPieces,
+              cutsAreReal: true,
+              sheetsEstimated: false,
+              ...(optimizedPlan
+                ? { cutPlanConfig: parsedCutOverrides }
+                : {}),
             }
-          : {
-              maquilaLines: lines.map((l) => ({
-                materialId: l.materialId,
-                sheetsQty: parsePositive(l.sheets),
-                edgeBandMl: parsePositive(l.ml),
-              })),
-              cutQty: parsePositive(cutQty),
-            }),
+          : {}),
         cutCostPerPass: parsePositive(cutRateStr),
         edgeBandServiceCostMl: parsePositive(bandRateStr),
         ...(editingQuotation ? { pricing: pricingMode } : {}),
@@ -509,9 +844,17 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_400px] items-start">
+    <div className="grid gap-6 lg:gap-y-0 lg:gap-x-6 lg:grid-cols-[1fr_400px] lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:flex-1 lg:min-h-0 items-start">
+      {draftRestored && editingQuotation?.kind !== 'MAQUILA' && (
+        <div className="lg:col-span-2 lg:mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span>Borrador de maquila recuperado automáticamente de tu última sesión.</span>
+          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={resetForm}>
+            Descartar borrador
+          </Button>
+        </div>
+      )}
       {editingQuotation?.kind === 'MAQUILA' && (
-        <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+        <div className="lg:col-span-2 lg:mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
           <p className="text-sm text-amber-900">
             Editando{' '}
             <strong>
@@ -551,7 +894,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
       )}
 
       {/* ================= Columna izquierda: despiece o selector de tableros ================= */}
-      <Card className="lg:max-h-[calc(100vh-12rem)]">
+      <Card className="min-w-0 lg:row-start-3 lg:col-start-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col">
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
@@ -570,8 +913,8 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
               </CardTitle>
               <CardDescription className="text-xs">
                 {mode === 'despiece'
-                  ? 'Pieza por pieza o importando el Excel · las hojas las estima el sistema'
-                  : 'Venta directa de tableros al costo de hoja'}
+                  ? 'Captura pieza por pieza o importa el Excel · optimiza para convertir a tableros completos'
+                  : 'Cotización por tableros completos al costo de hoja'}
               </CardDescription>
             </div>
 
@@ -600,43 +943,57 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
           </div>
 
           {mode === 'despiece' ? (
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.open('/api/maquila/excel', '_blank')}
+                  className="border-stone-200"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-emerald-600" aria-hidden />
+                  Plantilla Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importing}
+                  className="border-stone-200"
+                >
+                  {importing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <FileUp className="w-3.5 h-3.5 text-amber-600" aria-hidden />
+                  )}
+                  Importar Excel
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  aria-label="Archivo de Excel del cliente"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleImport(f);
+                  }}
+                />
+              </div>
+
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                onClick={() => window.open('/api/maquila/excel', '_blank')}
-                className="border-stone-200"
+                onClick={handleOptimizeAndConvert}
+                disabled={activePieces.length === 0}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-medium"
               >
-                <FileDown className="w-3.5 h-3.5 text-emerald-600" aria-hidden />
-                Plantilla Excel
+                <Zap className="w-3.5 h-3.5" aria-hidden />
+                {isOptimizationStale ? 'Re-optimizar y convertir a tableros' : 'Optimizar y convertir a tableros'}
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden />
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={importing}
-                className="border-stone-200"
-              >
-                {importing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
-                ) : (
-                  <FileUp className="w-3.5 h-3.5 text-amber-600" aria-hidden />
-                )}
-                Importar Excel
-              </Button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                className="hidden"
-                aria-label="Archivo de Excel del cliente"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleImport(f);
-                }}
-              />
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row gap-2 pt-2">
@@ -659,7 +1016,142 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
 
         <CardContent className="pt-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
           {mode === 'despiece' ? (
-            <PiecesEditor pieces={pieces} materials={boardMaterials} onChange={setPieces} />
+            <div className="min-w-0 space-y-3 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+              <Collapsible open={cutParamsOpen} onOpenChange={setCutParamsOpen}>
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    aria-expanded={cutParamsOpen}
+                    className="flex items-center gap-1.5 text-xs text-stone-600 hover:text-stone-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded"
+                  >
+                    <ChevronDown
+                      className={cn('w-3.5 h-3.5 transition-transform', cutParamsOpen && 'rotate-180')}
+                      aria-hidden
+                    />
+                    <span>
+                      Parámetros de corte: disco {parsedCutOverrides.sawKerfMm} mm · refilado {parsedCutOverrides.trimMarginMm} mm · canto {parsedCutOverrides.edgeBandThicknessMm} mm
+                    </span>
+                  </button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="pt-2">
+                  <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      <div className="space-y-1">
+                        <Label htmlFor="maq-kerf" className="text-[11px] text-stone-600">Disco / kerf (mm)</Label>
+                        <Input
+                          id="maq-kerf"
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          value={cutParams.sawKerfMm}
+                          onChange={(e) => setCutParams((p) => ({ ...p, sawKerfMm: e.target.value }))}
+                          className="h-8 bg-white border-stone-200"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="maq-trim" className="text-[11px] text-stone-600">Refilado/lado (mm)</Label>
+                        <Input
+                          id="maq-trim"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={cutParams.trimMarginMm}
+                          onChange={(e) => setCutParams((p) => ({ ...p, trimMarginMm: e.target.value }))}
+                          className="h-8 bg-white border-stone-200"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="maq-band" className="text-[11px] text-stone-600">Cintilla (mm)</Label>
+                        <Input
+                          id="maq-band"
+                          type="number"
+                          min={0}
+                          step={0.1}
+                          value={cutParams.edgeBandThicknessMm}
+                          onChange={(e) => setCutParams((p) => ({ ...p, edgeBandThicknessMm: e.target.value }))}
+                          className="h-8 bg-white border-stone-200"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="maq-remw" className="text-[11px] text-stone-600">Retazo mín. (mm)</Label>
+                        <Input
+                          id="maq-remw"
+                          type="number"
+                          min={0}
+                          step={10}
+                          value={cutParams.minRemnantWidthMm}
+                          onChange={(e) => setCutParams((p) => ({ ...p, minRemnantWidthMm: e.target.value }))}
+                          className="h-8 bg-white border-stone-200"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="maq-reml" className="text-[11px] text-stone-600">Retazo máx. (mm)</Label>
+                        <Input
+                          id="maq-reml"
+                          type="number"
+                          min={0}
+                          step={10}
+                          value={cutParams.minRemnantLengthMm}
+                          onChange={(e) => setCutParams((p) => ({ ...p, minRemnantLengthMm: e.target.value }))}
+                          className="h-8 bg-white border-stone-200"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-4 text-xs text-stone-700">
+                      <label className="flex items-center gap-2">
+                        <Checkbox
+                          checked={cutParams.deductEdgeBand}
+                          onCheckedChange={(v) => setCutParams((p) => ({ ...p, deductEdgeBand: !!v }))}
+                        />
+                        Descontar cintilla del crudo
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <Checkbox
+                          checked={cutParams.allowRotationNoGrain}
+                          onCheckedChange={(v) => setCutParams((p) => ({ ...p, allowRotationNoGrain: !!v }))}
+                        />
+                        Girar piezas sin veta
+                      </label>
+                    </div>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+              {isOptimizationStale && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden />
+                    El despiece cambió desde la última optimización.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleOptimizeAndConvert}
+                    className="h-7 text-xs border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                  >
+                    <RefreshCw className="w-3 h-3" aria-hidden />
+                    Re-optimizar
+                  </Button>
+                </div>
+              )}
+              {optimizationErrors.length > 0 && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 space-y-1"
+                >
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" aria-hidden />
+                    Corrige estos detalles antes de optimizar:
+                  </p>
+                  <ul className="list-disc pl-5 space-y-0.5">
+                    {optimizationErrors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <PiecesEditor pieces={pieces} materials={boardMaterials} onChange={setPieces} />
+            </div>
           ) : (
             <div
               className={cn('max-h-[70vh] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto -mx-1 px-1 space-y-1')}
@@ -739,8 +1231,8 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
       </Card>
 
       {/* ================= Columna derecha: panel de cotización ================= */}
-      <Card className="lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto">
-        <CardHeader className="pb-3">
+      <Card className="flex flex-col lg:row-start-3 lg:col-start-2 lg:h-full lg:min-h-0">
+        <CardHeader className="pb-3 shrink-0">
           <CardTitle className="text-base flex items-center gap-2">
             <Calculator className="w-4 h-4 text-amber-600" aria-hidden />
             {editingQuotation?.kind === 'MAQUILA' ? 'Editar maquila' : 'Nueva cotización de maquila'}
@@ -750,7 +1242,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-5">
+        <CardContent className="flex-1 min-h-0 overflow-y-auto space-y-5 pb-4">
           {/* Cliente */}
           <section className="space-y-2" aria-label="Datos del cliente">
             <div className="space-y-1.5">
@@ -769,28 +1261,16 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
               <Label htmlFor="maquila-client-registered" className="text-xs text-stone-600">
                 Cliente del CRM
               </Label>
-              <Select value={clientId} onValueChange={setClientId}>
-                <SelectTrigger
-                  id="maquila-client-registered"
-                  size="sm"
-                  className="w-full bg-white border-stone-200"
-                  aria-label="Seleccionar cliente registrado"
-                >
-                  <SelectValue placeholder="Cliente ocasional (sin registro)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Cliente ocasional (sin registro)</SelectItem>
-                  {clients.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.kind === 'CARPINTERO'
-                        ? `${c.name} · Carpintero`
-                        : c.kind === 'DISTRIBUIDOR'
-                          ? `${c.name} · Distribuidor`
-                          : c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ClientCombobox
+                id="maquila-client-registered"
+                clients={clients}
+                value={clientId}
+                onChange={setClientId}
+                emptyValue="none"
+                emptyLabel="Cliente ocasional (sin registro)"
+                allowCreate
+                ariaLabel="Seleccionar cliente registrado"
+              />
               {selectedClient && (selectedClient.phone || selectedClient.email) && (
                 <p className="text-[11px] text-stone-500">
                   Contacto: {[selectedClient.phone, selectedClient.email].filter(Boolean).join(' · ')}
@@ -884,7 +1364,7 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
               <div className="flex items-center gap-1">
                 {mode === 'despiece' ? (
                   <Badge variant="secondary" className="bg-amber-50 text-amber-700 border border-amber-200">
-                    Hojas estimadas
+                    Pendiente de optimizar
                   </Badge>
                 ) : (
                   <>
@@ -895,7 +1375,11 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setLines([])}
+                        onClick={() => {
+                          setLines([]);
+                          setOptimizedPlan(null);
+                          setOptimizedSignature(null);
+                        }}
                         aria-label="Quitar todos los materiales"
                         title="Quitar todos los materiales"
                         className="h-7 px-2 text-xs text-stone-500 hover:text-red-600 hover:bg-red-50"
@@ -918,110 +1402,202 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-stone-100">
-                  {plan!.perMaterial.map((m) => (
-                    <div key={m.materialId} className="py-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium leading-tight" title={m.material?.name}>
-                            {m.material?.name ?? 'Material'}
-                          </p>
-                          <p className="text-[11px] text-stone-500">
-                            {m.piecesCount} {m.piecesCount === 1 ? 'pieza' : 'piezas'} · {num(m.areaM2)} m² ·{' '}
-                            {num(m.edgeBandMl)} m cintilla
-                          </p>
+                <div className="space-y-2.5 pt-1">
+                  <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 space-y-2">
+                    <div className="divide-y divide-stone-200/70">
+                      {plan!.perMaterial.map((m) => (
+                        <div key={m.materialId} className="py-1.5 first:pt-0 last:pb-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium leading-tight" title={m.material?.name}>
+                                {m.material?.name ?? 'Material'}
+                              </p>
+                              <p className="text-[11px] text-stone-500">
+                                {m.piecesCount} {m.piecesCount === 1 ? 'pieza' : 'piezas'} · {num(m.areaM2)} m² ·{' '}
+                                {num(m.edgeBandMl)} m cintilla
+                              </p>
+                            </div>
+                            <span className="text-xs font-medium text-stone-500 tabular-nums whitespace-nowrap">
+                              ~{m.sheetsQty} {m.sheetsQty === 1 ? 'hoja' : 'hojas'}
+                            </span>
+                          </div>
                         </div>
-                        <span className="text-sm font-semibold tabular-nums whitespace-nowrap">
-                          {money(m.total)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-500 mt-0.5">
-                        <strong className="text-stone-700">{m.sheetsQty}</strong>{' '}
-                        {m.sheetsQty === 1 ? 'hoja estimada' : 'hojas estimadas'}
-                        {m.sheetM2 > 0 && (
-                          <span className="text-stone-400">
-                            {' '}
-                            (hoja {num(m.sheetM2)} m² · {money(m.unitSheetCost)} c/u)
-                          </span>
-                        )}
-                      </p>
+                      ))}
                     </div>
-                  ))}
-                  <p className="pt-2 text-[11px] text-stone-400">
-                    Las hojas reales las define el optimizador de la máquina; la tienda puede
-                    ajustarlas al editar el documento.
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleOptimizeAndConvert}
+                    className="w-full bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                  >
+                    <Zap className="w-4 h-4" aria-hidden />
+                    {isOptimizationStale ? 'Re-optimizar y convertir a tableros' : 'Optimizar y convertir a tableros'}
+                    <ArrowRight className="w-4 h-4" aria-hidden />
+                  </Button>
+                  <p className="text-[11px] text-stone-500 text-center">
+                    Siempre se cotizan tableros completos. Optimiza el despiece para calcular hojas reales, cintilla y pasadas de sierra.
                   </p>
                 </div>
               )
-            ) : lines.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-                <Package className="w-8 h-8 text-stone-300" aria-hidden />
-                <p className="text-sm text-stone-500">Agrega tableros del catálogo</p>
-              </div>
             ) : (
-              <div className="divide-y divide-stone-100">
-                {lines.map((l, li) => {
-                  const m = pricedMaterialById[l.materialId];
-                  const per = totals.perLine[li];
-                  if (!m || !per) return null;
-                  return (
-                    <div key={l.materialId} className="py-2.5 space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium leading-tight" title={m.name}>
-                            {m.name}
-                          </p>
-                          <p className="text-[11px] text-stone-500">
-                            Hoja {money(m.sheetCost || 0)}
-                            {(m.edgeBandCostMl || 0) > 0 && ` · cintilla ${money(m.edgeBandCostMl || 0)}/m`}
-                          </p>
-                        </div>
+              <div className="space-y-2">
+                {activePieces.length > 0 && (
+                  needsOptimization ? (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 space-y-2">
+                      <p className="flex items-start gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden />
+                        <span>
+                          Tienes {activePieces.length} {activePieces.length === 1 ? 'fila' : 'filas'} en despiece sin optimizar en estos tableros.
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => removeLine(l.materialId)}
-                          aria-label={`Eliminar ${m.name} de la cotización`}
-                          title="Eliminar de la cotización"
-                          className="h-7 w-7 shrink-0 text-red-500 hover:text-red-600 hover:bg-red-50"
+                          type="button"
+                          size="sm"
+                          onClick={handleOptimizeAndConvert}
+                          className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white"
                         >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                          <Zap className="w-3 h-3" aria-hidden />
+                          Optimizar y convertir
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setPieces([]);
+                            setOptimizedPlan(null);
+                            setOptimizedSignature(null);
+                            setOptimizationErrors([]);
+                          }}
+                          className="h-7 text-xs text-amber-800 hover:bg-amber-100"
+                        >
+                          Quitar despiece
                         </Button>
                       </div>
-                      <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                        <div className="space-y-1">
-                          <Label className="text-[11px] text-stone-500">Tableros</Label>
-                          <Input
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            step={1}
-                            value={l.sheets}
-                            onChange={(e) => setLine(l.materialId, { sheets: e.target.value })}
-                            aria-label={`Tableros de ${m.name}`}
-                            className="h-8 border-stone-200"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-[11px] text-stone-500">Cintilla (m)</Label>
-                          <Input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step={0.1}
-                            value={l.ml}
-                            onChange={(e) => setLine(l.materialId, { ml: e.target.value })}
-                            placeholder="0"
-                            aria-label={`Metros de cintilla de ${m.name}`}
-                            className="h-8 border-stone-200"
-                          />
-                        </div>
-                        <span className="text-sm font-semibold tabular-nums pb-1.5 whitespace-nowrap">
-                          {money(per.total)}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-2.5 text-xs text-emerald-950 space-y-2">
+                      <p className="flex items-start gap-1.5 font-medium">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden />
+                        <span>
+                          {optimizedPlan
+                            ? `Optimizado: ${optimizedPlan.totals.sheets} ${optimizedPlan.totals.sheets === 1 ? 'tablero' : 'tableros'} · ${optimizedPlan.totals.pieces} piezas · ${num(optimizedPlan.totals.yieldPercent, 1)}% aprovech. · ${optimizedPlan.totals.passes} pasadas`
+                            : `Despiece adjunto (${activePieces.length} ${activePieces.length === 1 ? 'fila' : 'filas'})`}
                         </span>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {optimizedPlan && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPreviewOpen(true)}
+                            className="h-7 text-xs border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <Eye className="w-3 h-3" aria-hidden />
+                            Ver planos
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setMode('despiece')}
+                          className="h-7 text-xs border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                        >
+                          <Scissors className="w-3 h-3" aria-hidden />
+                          Editar piezas
+                        </Button>
+                        {!optimizedPlan && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={handleOptimizeAndConvert}
+                            className="h-7 text-xs border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden />
+                            Re-optimizar
+                          </Button>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
+                  )
+                )}
+
+                {lines.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+                    <Package className="w-8 h-8 text-stone-300" aria-hidden />
+                    <p className="text-sm text-stone-500">Agrega tableros del catálogo</p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-stone-100">
+                    {lines.map((l, li) => {
+                      const m = pricedMaterialById[l.materialId];
+                      const per = totals.perLine[li];
+                      if (!m || !per) return null;
+                      return (
+                        <div key={l.materialId} className="py-2.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium leading-tight" title={m.name}>
+                                {m.name}
+                              </p>
+                              <p className="text-[11px] text-stone-500">
+                                Hoja {money(m.sheetCost || 0)}
+                                {(m.edgeBandCostMl || 0) > 0 && ` · cintilla ${money(m.edgeBandCostMl || 0)}/m`}
+                              </p>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => removeLine(l.materialId)}
+                              aria-label={`Eliminar ${m.name} de la cotización`}
+                              title="Eliminar de la cotización"
+                              className="h-7 w-7 shrink-0 text-red-500 hover:text-red-600 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                            <div className="space-y-1">
+                              <Label className="text-[11px] text-stone-500">Tableros</Label>
+                              <Input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                step={1}
+                                value={l.sheets}
+                                onChange={(e) => setLine(l.materialId, { sheets: e.target.value })}
+                                aria-label={`Tableros de ${m.name}`}
+                                className="h-8 border-stone-200"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px] text-stone-500">Cintilla (m)</Label>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min={0}
+                                step={0.1}
+                                value={l.ml}
+                                onChange={(e) => setLine(l.materialId, { ml: e.target.value })}
+                                placeholder="0"
+                                aria-label={`Metros de cintilla de ${m.name}`}
+                                className="h-8 border-stone-200"
+                              />
+                            </div>
+                            <span className="text-sm font-semibold tabular-nums pb-1.5 whitespace-nowrap">
+                              {money(per.total)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -1135,25 +1711,27 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
               <span className="text-stone-500">IVA ({ivaPct % 1 === 0 ? ivaPct : ivaPct.toFixed(1)}%)</span>
               <span className="tabular-nums">{money(totals.ivaAmount)}</span>
             </div>
-            <div className="flex justify-between items-baseline py-1.5">
-              <span className="text-sm font-bold text-stone-900">TOTAL (CON IVA)</span>
-              <span className="text-xl font-bold text-amber-700 tabular-nums">
-                {money(totals.totalWithIva)}
-              </span>
-            </div>
           </section>
 
           <p className="text-[11px] text-center text-stone-500">
             Entrega estimada: {formatDate(new Date(Date.now() + (settings.deliveryDaysMaquila ?? 7) * 86400000))} ·{' '}
             {settings.deliveryDaysMaquila ?? 7} días (editable al guardar)
           </p>
+        </CardContent>
 
-          {/* Guardar */}
+        {/* Footer fijo con total y botón Guardar */}
+        <div className="shrink-0 sticky bottom-0 border-t border-stone-200 bg-white/95 backdrop-blur px-6 py-3 rounded-b-xl space-y-2">
+          <div className="flex justify-between items-baseline">
+            <span className="text-xs font-bold text-stone-700 uppercase tracking-wide">TOTAL (CON IVA)</span>
+            <span className="text-xl font-bold text-amber-700 tabular-nums">
+              {money(totals.totalWithIva)}
+            </span>
+          </div>
           <Button
             onClick={handleSave}
             disabled={!canSave}
             aria-label="Guardar cotización de maquila"
-            className="w-full h-11 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white"
+            className="w-full h-10 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white"
           >
             {saving ? (
               <>
@@ -1167,20 +1745,158 @@ export default function MaquilaTab({ onNavigate }: TabProps) {
               </>
             )}
           </Button>
-          {!clientName.trim() && (
+          {mode === 'despiece' && (
+            <p className="text-[11px] text-center text-amber-700 font-medium">
+              Optimiza el despiece para convertirlo a tableros completos antes de guardar
+            </p>
+          )}
+          {mode === 'tableros' && needsOptimization && (
+            <p className="text-[11px] text-center text-amber-700 font-medium">
+              El despiece cambió — vuelve a optimizar antes de guardar
+            </p>
+          )}
+          {mode === 'tableros' && !needsOptimization && !clientName.trim() && (
             <p className="text-[11px] text-center text-stone-400">
               Escribe el nombre del cliente para habilitar el guardado
             </p>
           )}
-          {clientName.trim() && totals.perLine.length === 0 && (
+          {mode === 'tableros' && !needsOptimization && clientName.trim() && totals.perLine.length === 0 && (
             <p className="text-[11px] text-center text-stone-400">
-              {mode === 'despiece'
-                ? 'Agrega piezas con su material para habilitar el guardado'
-                : 'Agrega al menos un tablero para habilitar el guardado'}
+              Agrega al menos un tablero para habilitar el guardado
             </p>
           )}
-        </CardContent>
+        </div>
       </Card>
+
+      {/* Vista previa de planos de corte */}
+      {optimizedPlan && (
+        <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+          <DialogContent className="max-w-4xl sm:max-w-4xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <div className="flex flex-wrap items-start justify-between gap-2 pr-8">
+                <div className="space-y-1">
+                  <DialogTitle className="flex items-center gap-2">
+                    <Scissors className="w-4 h-4 text-amber-600" aria-hidden />
+                    Vista previa del plan de corte
+                  </DialogTitle>
+                  <DialogDescription>
+                    Distribución optimizada en tableros completos (disco {parsedCutOverrides.sawKerfMm} mm · refilado {parsedCutOverrides.trimMarginMm} mm/lado)
+                  </DialogDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const csv = buildMaquilaPiecesCsv(
+                      activePieces.map((p, i) => {
+                        const mat = p.materialId ? pricedMaterialById[p.materialId] : undefined;
+                        return {
+                          name: p.name.trim() || `Pieza ${i + 1}`,
+                          qty: Math.max(1, Math.round(parsePositive(p.qty) || 1)),
+                          length: parsePositive(p.length),
+                          width: parsePositive(p.width),
+                          materialName: mat?.name ?? '',
+                          thickness: mat?.thickness ?? '',
+                          grain: p.grain,
+                          bandL1: p.bandL1,
+                          bandL2: p.bandL2,
+                          bandA1: p.bandA1,
+                          bandA2: p.bandA2,
+                          notes: p.notes.trim(),
+                        };
+                      })
+                    );
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'despiece-maquila.csv';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="border-stone-200"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-emerald-600" aria-hidden />
+                  Descargar piezas (CSV)
+                </Button>
+              </div>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {[
+                  { label: 'Tableros', value: String(optimizedPlan.totals.sheets) },
+                  { label: 'Piezas', value: String(optimizedPlan.totals.pieces) },
+                  { label: 'Pasadas', value: String(optimizedPlan.totals.passes) },
+                  { label: 'Aprovech.', value: `${num(optimizedPlan.totals.yieldPercent, 1)}%` },
+                  { label: 'Merma', value: `${num(optimizedPlan.totals.wastePercent, 1)}%` },
+                ].map((k) => (
+                  <div key={k.label} className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+                    <div className="text-[11px] text-stone-500">{k.label}</div>
+                    <div className="text-lg font-bold tabular-nums">{k.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-lg border border-stone-200 divide-y divide-stone-100 text-xs">
+                {optimizedPlan.stats.map((s) => (
+                  <div key={s.materialId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="font-medium text-stone-800">{s.materialName}</span>
+                    <span className="text-stone-600 tabular-nums">
+                      <strong>{s.sheets}</strong> {s.sheets === 1 ? 'tablero' : 'tableros'} · {s.piecesCount} piezas · {s.passes} pasadas · {num(s.edgeBandMl)} m cintilla
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {optimizedPlan.sheets[previewSheetIndex] && (() => {
+                const currentSheet = optimizedPlan.sheets[previewSheetIndex];
+                return (
+                  <div className="space-y-2 rounded-lg border border-stone-200 p-3 bg-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold">
+                          Tablero {previewSheetIndex + 1} de {optimizedPlan.sheets.length} · {currentSheet.materialName}
+                        </p>
+                        <p className="text-xs text-stone-500">
+                          {currentSheet.pieces.length} piezas · {currentSheet.passes} pasadas · aprovech. {num(currentSheet.yieldPercent, 1)}% · {currentSheet.sheetLengthMm} × {currentSheet.sheetWidthMm} mm
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label="Tablero anterior"
+                          onClick={() => setPreviewSheetIndex((i) => Math.max(0, i - 1))}
+                          disabled={previewSheetIndex === 0}
+                        >
+                          <ChevronLeft className="w-4 h-4" aria-hidden />
+                        </Button>
+                        <span className="text-xs text-stone-500 tabular-nums">
+                          {previewSheetIndex + 1} / {optimizedPlan.sheets.length}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label="Tablero siguiente"
+                          onClick={() => setPreviewSheetIndex((i) => Math.min(optimizedPlan.sheets.length - 1, i + 1))}
+                          disabled={previewSheetIndex >= optimizedPlan.sheets.length - 1}
+                        >
+                          <ChevronRight className="w-4 h-4" aria-hidden />
+                        </Button>
+                      </div>
+                    </div>
+                    <CutBoardSvg sheet={currentSheet} />
+                  </div>
+                );
+              })()}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

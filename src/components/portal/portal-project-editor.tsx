@@ -32,6 +32,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ALL, LineChips, useLineCategoryFilter } from '@/components/furniture/furniture-filters';
 
 interface Props {
   catalog: DistributorCatalogDTO;
@@ -64,7 +65,6 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
   const [markupStr, setMarkupStr] = useState('0');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
   const [saving, setSaving] = useState(false);
   const hydratedId = useRef<string | null>(null);
 
@@ -88,20 +88,17 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
     return map;
   }, [catalog]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const f of catalog.furniture) set.add(f.category);
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [catalog]);
+  const { lineId, setLineId, category, setCategory, categories, counts, matches } =
+    useLineCategoryFilter(catalog.furniture);
 
   const filtered = useMemo(() => {
     const q = norm(search.trim());
     return catalog.furniture.filter((f) => {
-      if (category !== 'all' && f.category !== category) return false;
+      if (!matches(f)) return false;
       if (!q) return true;
       return norm(f.code).includes(q) || norm(f.name).includes(q);
     });
-  }, [catalog, search, category]);
+  }, [catalog, search, matches]);
 
   const markup = useMemo(() => {
     const v = Number(markupStr.replace(',', '.'));
@@ -211,7 +208,7 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
       {/* Catálogo */}
       <Card className="lg:col-span-3 min-w-0">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Catálogo de cocinas Nahú</CardTitle>
+          <CardTitle className="text-base">Catálogo de muebles</CardTitle>
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <div className="relative flex-1">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 pointer-events-none" aria-hidden />
@@ -222,13 +219,20 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas las categorías</SelectItem>
+                <SelectItem value={ALL}>Todas las categorías</SelectItem>
                 {categories.map((c) => (
                   <SelectItem key={c} value={c}>{c}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+          <LineChips
+            lines={catalog.lines}
+            lineId={lineId}
+            onChange={setLineId}
+            counts={counts}
+            total={catalog.furniture.length}
+          />
         </CardHeader>
         <CardContent className="max-h-[62vh] overflow-y-auto">
           <div className="grid gap-2 sm:grid-cols-2">
@@ -293,7 +297,7 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
             )}
             <div className="space-y-1.5">
               <Label htmlFor="p-title">Nombre del proyecto</Label>
-              <Input id="p-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Cocina Depto Roma" className="border-stone-200" />
+              <Input id="p-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Clóset Recámara Principal" className="border-stone-200" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
@@ -422,7 +426,7 @@ export default function PortalProjectEditor({ catalog, customers, editing, onSav
               </div>
             </div>
 
-            <Button onClick={handleSave} disabled={!canSave} className="w-full h-11 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white" aria-label="Guardar proyecto">
+            <Button onClick={handleSave} disabled={!canSave} className="w-full h-11 text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white" aria-label={editing ? 'Guardar cambios' : 'Guardar proyecto'}>
               {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Save className="w-4 h-4" aria-hidden />}
               {editing ? 'Guardar cambios' : 'Guardar proyecto'}
             </Button>

@@ -6,13 +6,23 @@
  * ============================================================ */
 
 import { useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useAppStore } from '@/lib/store';
 import type { ClientDTO, ClientStage } from '@/lib/types';
-import { CLIENT_KIND_LABELS } from '@/lib/types';
+import { CLIENT_KIND_LABELS, CLIENT_STAGE_LABELS } from '@/lib/types';
 import { money, formatDate } from '@/lib/format';
 import { buildCrmReport, periodStart, describePeriod, type ReportPeriod } from '@/lib/crm-reports';
 import StalledClientsView from './stalled-clients-view';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -22,7 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { TrendingUp, Trophy, Scale, Users, BarChart3, Quote, CalendarRange } from 'lucide-react';
+import { TrendingUp, Trophy, Scale, Users, BarChart3, Quote, CalendarRange, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Select,
@@ -127,6 +137,30 @@ export default function ReportsView({
   const { funnel, wonLost, byKind, total, activeStagesCount } = report;
   const periodLabel = describePeriod(period);
 
+  function exportClientsCsv() {
+    const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['Nombre', 'Empresa', 'Tipo', 'Etapa', 'Teléfono', 'Correo', 'Cotizaciones', 'Interacciones', 'Último contacto'];
+    const rows = periodClients.map((c) => [
+      esc(c.name),
+      esc(c.company),
+      esc(CLIENT_KIND_LABELS[c.kind]),
+      esc(CLIENT_STAGE_LABELS[c.stage]),
+      esc(c.phone),
+      esc(c.email),
+      c.quotationsCount,
+      c.interactionsCount,
+      esc(c.lastContactAt ? formatDate(c.lastContactAt) : ''),
+    ].join(','));
+    const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `crm-clientes-${period}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-5">
       {/* ================= Selector de periodo ================= */}
@@ -135,7 +169,12 @@ export default function ReportsView({
           <CalendarRange className="w-4 h-4 text-amber-600" aria-hidden />
           Clientes registrados y cotizaciones creadas {periodLabel}.
         </p>
-        <Select value={period} onValueChange={(v) => setPeriod(v as ReportPeriod)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={exportClientsCsv}>
+            <Download className="h-3.5 w-3.5" aria-hidden />
+            Exportar CSV
+          </Button>
+          <Select value={period} onValueChange={(v) => setPeriod(v as ReportPeriod)}>
           <SelectTrigger
             size="sm"
             className="w-[210px] bg-white border-stone-200 h-9"
@@ -145,12 +184,13 @@ export default function ReportsView({
           </SelectTrigger>
           <SelectContent>
             {PERIOD_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+        </div>
       </div>
 
       {/* ================= Resumen ================= */}
@@ -225,7 +265,22 @@ export default function ReportsView({
             Clientes registrados {periodLabel} · etapa actual del pipeline
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2">
+        <CardContent className="space-y-4">
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={funnel} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#78716c' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#78716c' }} />
+                <Tooltip
+                  formatter={(v: number) => [`${v} cliente${v === 1 ? '' : 's'}`, 'Cantidad']}
+                  contentStyle={{ borderRadius: '8px', borderColor: '#e7e5e4', fontSize: '12px' }}
+                />
+                <Bar dataKey="count" fill="#d97706" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="space-y-2">
           {funnel.map((row) => (
             <div key={row.stage} className="flex items-center gap-3">
               <span className="w-24 sm:w-28 text-xs text-stone-600 text-right shrink-0">{row.label}</span>
@@ -241,6 +296,7 @@ export default function ReportsView({
               </span>
             </div>
           ))}
+          </div>
         </CardContent>
       </Card>
 

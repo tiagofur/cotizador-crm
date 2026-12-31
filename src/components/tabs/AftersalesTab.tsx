@@ -3,8 +3,10 @@
 /* Posventa: la política de cobertura (versionada; pendiente de configurar mientras el propietario no la
    defina) y los casos de todos los pedidos. Ver docs/GARANTIAS.md. */
 import { useEffect, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TabProps } from '@/app/page';
+import { useAppStore } from '@/lib/store';
 import { useSession } from '@/lib/use-session';
 import { formatDate } from '@/lib/format';
 import {
@@ -47,10 +49,14 @@ type PolicyMap = Record<WarrantyKind, { current: PolicyRow | null; history: Poli
 
 const ALL = 'TODOS';
 
-export default function AftersalesTab(props: TabProps) {
-  void props;
+export default function AftersalesTab({ onNavigate }: TabProps) {
   const { user } = useSession();
   const isAdmin = user?.role === 'ADMIN';
+  const setOpenQuotationId = useAppStore((s) => s.setOpenQuotationId);
+  const openOrder = (quotationId: string) => {
+    setOpenQuotationId(quotationId);
+    onNavigate?.('cotizaciones');
+  };
   const [policies, setPolicies] = useState<PolicyMap | null>(null);
   const [cases, setCases] = useState<CaseView[]>([]);
   const [status, setStatus] = useState<string>(ALL);
@@ -94,7 +100,7 @@ export default function AftersalesTab(props: TabProps) {
   }, [status, q, tick]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-12">
       <Card>
         <CardHeader>
           <CardTitle>Política de cobertura</CardTitle>
@@ -185,6 +191,7 @@ export default function AftersalesTab(props: TabProps) {
                     <TableHead>Estado</TableHead>
                     <TableHead>Cobertura</TableHead>
                     <TableHead>Detectado</TableHead>
+                    <TableHead className="text-right">Pedido</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -194,10 +201,25 @@ export default function AftersalesTab(props: TabProps) {
                         <button type="button" className="font-mono text-xs underline-offset-2 hover:underline" aria-label={`Abrir el caso ${c.folio}`}>{c.folio}</button>
                       </TableCell>
                       <TableCell>{c.quotation.clientName}</TableCell>
-                      <TableCell className="max-w-64 truncate">{c.qty} × {c.lineLabel}</TableCell>
+                      <TableCell className="max-w-48 truncate">{c.qty} × {c.lineLabel}</TableCell>
                       <TableCell><Badge variant="outline" className={cn('text-[11px] font-medium', CASE_STATUS_STYLE[c.status])}>{CASE_STATUS_LABELS[c.status]}</Badge></TableCell>
                       <TableCell><Badge variant="outline" className={cn('text-[11px] font-normal', COVERAGE_STYLE[c.coverage.status])}>{COVERAGE_SHORT[c.coverage.status]}</Badge></TableCell>
                       <TableCell>{formatDate(c.occurredAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2 text-xs text-amber-700"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openOrder(c.quotationId);
+                          }}
+                        >
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                          {c.quotation.orderCode ?? 'Ver'}
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -208,7 +230,13 @@ export default function AftersalesTab(props: TabProps) {
       </Card>
 
       {openCase && (
-        <CaseDialog quotationId={openCase.quotationId} caseId={openCase.id} onClose={() => setOpenCase(null)} onChanged={() => setTick((t) => t + 1)} />
+        <CaseDialog
+          quotationId={openCase.quotationId}
+          caseId={openCase.id}
+          onClose={() => setOpenCase(null)}
+          onChanged={() => setTick((t) => t + 1)}
+          onOpenOrder={openOrder}
+        />
       )}
       {editKind && (
         <PolicyDialog

@@ -2,9 +2,9 @@
 
 /* Entregas de un pedido: qué se entregó y qué falta, por línea. El estado y los pendientes vienen
    del servidor (mismo cálculo que valida las entregas): ver docs/ENTREGAS.md. */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { FileText, PackageCheck, Undo2 } from 'lucide-react';
+import { FileText, Loader2, PackageCheck, Paperclip, Undo2, X } from 'lucide-react';
 import { formatDate } from '@/lib/format';
 import {
   DELIVERY_MODES,
@@ -14,6 +14,7 @@ import {
   type DeliveryProgress,
   type DeliveryStatus,
 } from '@/lib/deliveries';
+import type { QuotationStatus } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -52,17 +53,33 @@ const todayInput = () => {
 };
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random());
 
+const ATTACHMENT_RE = /\[Adjunto:\s*(\/api\/evidence\/[a-z0-9-]+\.(?:png|jpg|webp|gif|pdf))\]/i;
+
+function parseDeliveryNote(notes: string | null): { text: string; attachmentUrl: string | null } {
+  if (!notes) return { text: '', attachmentUrl: null };
+  const match = notes.match(ATTACHMENT_RE);
+  if (!match) return { text: notes, attachmentUrl: null };
+  const text = notes.replace(match[0], '').trim();
+  return { text, attachmentUrl: match[1] };
+}
+
 export default function DeliveriesPanel({
   quotationId,
   kind,
   cancelled,
   refreshKey,
+  orderStatus,
+  onMarkDelivered,
+  onChanged,
 }: {
   quotationId: string;
   kind: 'MUEBLE' | 'MAQUILA';
   cancelled: boolean;
   /** Cambia cuando se revisa el pedido: las líneas pedidas pueden haber cambiado */
   refreshKey: string;
+  orderStatus?: QuotationStatus;
+  onMarkDelivered?: () => void;
+  onChanged?: () => void;
 }) {
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [progress, setProgress] = useState<DeliveryProgress | null>(null);
@@ -74,6 +91,9 @@ export default function DeliveriesPanel({
   const [address, setAddress] = useState('');
   const [installation, setInstallation] = useState(false);
   const [notes, setNotes] = useState('');
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   // Una clave por intento de alta: un doble clic o un reintento no duplican la entrega
   const [idempotencyKey, setIdempotencyKey] = useState(newKey);
   const [saving, setSaving] = useState(false);
@@ -107,12 +127,33 @@ export default function DeliveriesPanel({
     setQtys(Object.fromEntries(progress.lines.filter((l) => l.pending > 0).map((l) => [l.key, String(l.pending)])));
   }
 
+  async function uploadAttachment(file: File) {
+    setUploadingFile(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/evidence/upload', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) return void toast.error(data?.error ?? 'No se pudo subir el archivo');
+      setAttachmentUrl(data.url);
+      toast.success('Adjunto cargado');
+    } catch {
+      toast.error('No se pudo subir el archivo');
+    } finally {
+      setUploadingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
   async function register() {
     if (chosen.length === 0) return void toast.error('Indica cuánto se entrega de al menos una línea');
     if (!receiver.trim()) return void toast.error('Escribe quién recibe');
     if (mode === 'DOMICILIO' && !address.trim()) return void toast.error('Escribe la dirección de la entrega');
     setSaving(true);
     try {
+      const finalNotes = [notes.trim(), attachmentUrl ? `[Adjunto: ${attachmentUrl}]` : '']
+        .filter(Boolean)
+        .join(' ');
       const res = await fetch(`/api/quotations/${quotationId}/deliveries`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -123,7 +164,7 @@ export default function DeliveriesPanel({
           mode,
           address: mode === 'DOMICILIO' ? address.trim() : undefined,
           installation: kind === 'MUEBLE' ? installation : undefined,
-          notes: notes.trim() || undefined,
+          notes: finalNotes || undefined,
           idempotencyKey,
         }),
       });
@@ -132,8 +173,10 @@ export default function DeliveriesPanel({
       toast.success('Entrega registrada');
       setQtys({});
       setNotes('');
+      setAttachmentUrl(null);
       setIdempotencyKey(newKey());
       await load();
+      onChanged?.();
     } catch {
       toast.error('No se pudo registrar la entrega');
     } finally {
@@ -157,6 +200,7 @@ export default function DeliveriesPanel({
       setAdjustTarget(null);
       setReason('');
       await load();
+      onChanged?.();
     } catch {
       toast.error('No se pudo registrar el ajuste');
     } finally {
@@ -248,7 +292,37 @@ export default function DeliveriesPanel({
                   {` · rev. ${d.orderRev}`}
                 </p>
                 {d.address && <p className="text-[11px] text-stone-500">{d.address}</p>}
-                {(d.reason || d.notes) && <p className="text-[11px] italic text-stone-500">«{d.reason ?? d.notes}»</p>}
+                {(() => {
+                  const parsed = parseDeliveryNote(d.notes);
+                  const displayText = d.reason ?? parsed.text;
+                  return (
+                    <>
+                      {displayText && <p className="text-[11px] italic text-stone-500">«{displayText}»</p>}
+                      {parsed.attachmentUrl && (
+                        <div className="mt-1">
+                          {parsed.attachmentUrl.toLowerCase().endsWith('.pdf') ? (
+                            <a
+                              href={parsed.attachmentUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-amber-700 hover:bg-stone-100"
+                            >
+                              <FileText className="h-3 w-3" aria-hidden /> Ver acuse (PDF)
+                            </a>
+                          ) : (
+                            <a href={parsed.attachmentUrl} target="_blank" rel="noreferrer" className="inline-block">
+                              <img
+                                src={parsed.attachmentUrl}
+                                alt="Foto de entrega"
+                                className="h-12 w-12 rounded border border-stone-200 object-cover hover:opacity-80"
+                              />
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               <div className="flex gap-1">
                 <a
@@ -273,7 +347,14 @@ export default function DeliveriesPanel({
       {cancelled ? (
         <p className="text-xs text-stone-500">El pedido está cancelado: ya no se registran entregas, solo se pueden ajustar.</p>
       ) : progress && progress.totalPending === 0 && progress.lines.length > 0 ? (
-        <p className="text-xs text-emerald-700">Todo el pedido está entregado.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2">
+          <p className="text-xs font-medium text-emerald-800">Todo el pedido está entregado.</p>
+          {orderStatus !== 'ENTREGADA' && onMarkDelivered && (
+            <Button type="button" size="sm" onClick={onMarkDelivered} className="h-7 bg-emerald-700 text-xs hover:bg-emerald-800">
+              Marcar pedido como entregado
+            </Button>
+          )}
+        </div>
       ) : (
         <form
           className="grid grid-cols-2 gap-2 border-t border-stone-100 pt-3 sm:grid-cols-4"
@@ -314,8 +395,50 @@ export default function DeliveriesPanel({
             </label>
           )}
           <div className="col-span-2 space-y-1 sm:col-span-4">
-            <Label htmlFor="del-notes" className="text-[11px]">Observaciones (opcional)</Label>
-            <Input id="del-notes" maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} className="h-8 text-xs" />
+            <div className="flex items-center justify-between">
+              <Label htmlFor="del-notes" className="text-[11px]">Observaciones (opcional)</Label>
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                  className="sr-only"
+                  aria-label="Adjuntar foto o acuse"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadAttachment(f);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={uploadingFile || saving}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-6 gap-1 px-1.5 text-[11px] text-stone-600"
+                >
+                  {uploadingFile ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Paperclip className="h-3 w-3" aria-hidden />}
+                  Adjuntar foto / acuse
+                </Button>
+              </div>
+            </div>
+            <Input id="del-notes" maxLength={240} value={notes} onChange={(e) => setNotes(e.target.value)} className="h-8 text-xs" />
+            {attachmentUrl && (
+              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700">
+                <Paperclip className="h-3 w-3" aria-hidden />
+                <a href={attachmentUrl} target="_blank" rel="noreferrer" className="hover:underline truncate">
+                  Adjunto listo ({attachmentUrl.split('/').pop()})
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setAttachmentUrl(null)}
+                  className="text-stone-400 hover:text-rose-600"
+                  aria-label="Quitar adjunto"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
           </div>
           <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-4">
             <Button type="submit" size="sm" disabled={saving} className="h-8 bg-sky-700 text-xs hover:bg-sky-800">

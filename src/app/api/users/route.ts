@@ -4,6 +4,7 @@ import { generateTempPassword, hashPassword, passwordProblem, requireRole } from
 import { normalizePhone, toUserDTO, userInclude } from '@/lib/server/users';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLES } from '@/lib/types';
+import { recordAuditFromReq } from '@/lib/server/audit';
 
 const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
@@ -87,6 +88,12 @@ export async function POST(req: NextRequest) {
         mustChangePassword: ownPassword === null,
       },
       include: userInclude,
+    });
+    await recordAuditFromReq(req, {
+      action: 'USER_CREATED',
+      entity: 'User',
+      entityId: user.id,
+      summary: `Usuario creado: ${user.name} (${user.role})`,
     });
     return NextResponse.json(
       { user: toUserDTO(user), ...(ownPassword === null ? { tempPassword: password } : {}) },

@@ -7,6 +7,7 @@ import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { isUniqueViolation } from '@/lib/server/payments';
 import { progressFor } from '@/lib/server/deliveries';
 import { parseDeliveryDate } from '@/lib/server/queries';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string; deliveryId: string }> };
 
@@ -57,6 +58,14 @@ export async function POST(req: NextRequest, { params }: Params) {
         lines: { create: original.lines.map((l) => ({ lineKey: l.lineKey, label: l.label, qty: l.qty })) },
       },
       include: { lines: true },
+    });
+    const q = await db.quotation.findUnique({ where: { id }, select: { folio: true, orderCode: true } });
+    await recordAudit({
+      user,
+      action: 'DELIVERY_ADJUSTED',
+      entity: 'Delivery',
+      entityId: deliveryId,
+      summary: `Ajuste de entrega en ${q?.orderCode ?? q?.folio ?? id}: ${reason}`,
     });
     return NextResponse.json({ delivery: adjustment, progress: await progressFor(id) }, { status: 201 });
   } catch (e) {

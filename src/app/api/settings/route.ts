@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import { db } from '@/lib/db';
+import { recordAuditFromReq } from '@/lib/server/audit';
 
 export async function GET(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
@@ -91,6 +92,12 @@ export async function PUT(req: NextRequest) {
         minRemnantLengthMm:
           body.minRemnantLengthMm !== undefined ? Math.max(0, Math.min(3000, Number(body.minRemnantLengthMm) || 0)) : undefined,
       },
+    });
+    await recordAuditFromReq(req, {
+      action: 'SETTINGS_UPDATED',
+      entity: 'Settings',
+      entityId: 'default',
+      summary: 'Configuración general actualizada',
     });
     return NextResponse.json(settings);
   } catch (e) {

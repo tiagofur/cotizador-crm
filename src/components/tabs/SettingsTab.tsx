@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FinishProfilesCard } from '@/components/settings/finish-profiles-card';
 import { BackupManagementCard } from '@/components/settings/backup-management-card';
 import { UsersCard } from '@/components/settings/users-card';
+import { AuditCard } from '@/components/settings/audit-card';
 import {
   Building2,
   CalendarClock,
@@ -318,6 +319,7 @@ export default function SettingsTab({ onNavigate }: TabProps) {
 
           {/* Usuarios y accesos (solo ADMIN) */}
           <UsersCard />
+          <AuditCard />
 
           {/* Datos de la empresa */}
           <Card>

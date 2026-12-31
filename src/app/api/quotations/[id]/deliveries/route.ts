@@ -8,6 +8,7 @@ import { isUniqueViolation } from '@/lib/server/payments';
 import { retryTransient, serialized } from '@/lib/server/serialize';
 import { listDeliveries, orderedLines, progressFor } from '@/lib/server/deliveries';
 import { parseDeliveryDate } from '@/lib/server/queries';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     // Revisar lo pendiente y escribir va en fila por pedido: dos entregas simultáneas no se pisan
     const result = await serialized(`delivery:${id}`, () => retryTransient(() => db.$transaction(async (tx) => {
-      const q = await tx.quotation.findUnique({ where: { id }, select: { orderCode: true, status: true, kind: true, rev: true } });
+      const q = await tx.quotation.findUnique({ where: { id }, select: { folio: true, orderCode: true, status: true, kind: true, rev: true } });
       if (!q) return { error: 'Pedido no encontrado', status: 404 } as const;
       if (!q.orderCode) return { error: 'Solo un pedido recibe entregas', status: 400 } as const;
       if (q.status === 'CANCELADA') return { error: 'Un pedido cancelado ya no recibe entregas', status: 400 } as const;
@@ -105,9 +106,16 @@ export async function POST(req: NextRequest, { params }: Params) {
         },
         include: { lines: true },
       });
-      return { delivery } as const;
+      return { delivery, label: q.orderCode ?? q.folio } as const;
     })));
     if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
+    await recordAudit({
+      user,
+      action: 'DELIVERY_CREATED',
+      entity: 'Delivery',
+      entityId: result.delivery.id,
+      summary: `Entrega registrada en ${result.label} (recibe: ${result.delivery.receiverName})`,
+    });
     return NextResponse.json({ delivery: result.delivery, progress: await progressFor(id) }, { status: 201 });
   } catch (e) {
     // Dos altas con la misma clave a la vez: la clave única deja pasar solo una y la otra devuelve la ya registrada

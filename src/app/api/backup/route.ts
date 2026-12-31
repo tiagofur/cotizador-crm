@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/lib/server/auth';
+import { getAuthUser, requireRole } from '@/lib/server/auth';
+import { recordAudit, recordAuditFromReq } from '@/lib/server/audit';
 import fs from 'fs';
 import {
   BackupError,
@@ -81,6 +82,12 @@ export async function POST(req: NextRequest) {
     if (action === 'snapshot') {
       const snapshot = await createDbSnapshot();
       const snapshots = listDbSnapshots();
+      await recordAuditFromReq(req, {
+        action: 'BACKUP_CREATED',
+        entity: 'Backup',
+        entityId: snapshot.filename,
+        summary: `Respaldo creado: ${snapshot.filename}`,
+      });
       return NextResponse.json({
         ok: true,
         message: `Respaldo ${snapshot.filename} creado exitosamente`,
@@ -98,9 +105,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Nombre de snapshot inválido' }, { status: 400 });
       }
 
+      // Capture actor before restoring, as restore replaces the SQLite file on disk.
+      const actor = await getAuthUser(req);
       const result = await restoreDbSnapshot(filename);
       const health = await getDbHealth();
       const snapshots = listDbSnapshots();
+      await recordAudit({
+        user: actor,
+        action: 'BACKUP_RESTORED',
+        entity: 'Backup',
+        entityId: filename,
+        summary: `Base de datos restaurada desde ${filename}`,
+      });
 
       return NextResponse.json({
         ok: true,

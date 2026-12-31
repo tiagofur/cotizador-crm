@@ -6,6 +6,7 @@ import { getAuthUser, requireRole } from '@/lib/server/auth';
 import { billableTotal } from '@/lib/payments';
 import { isUniqueViolation, paymentSummary } from '@/lib/server/payments';
 import { parseDeliveryDate } from '@/lib/server/queries';
+import { recordAudit } from '@/lib/server/audit';
 
 type Params = { params: Promise<{ id: string; paymentId: string }> };
 
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const q = await db.quotation.findUniqueOrThrow({
     where: { id },
-    select: { applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true },
+    select: { folio: true, orderCode: true, applyDistributor: true, source: true, totalWithIva: true, distributorTotal: true },
   });
   const orderTotal = billableTotal(q);
   const user = await getAuthUser(req);
@@ -61,6 +62,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         createdById: user?.id ?? null,
         createdByName: user?.name ?? null,
       },
+    });
+    await recordAudit({
+      user,
+      action: 'PAYMENT_REVERSED',
+      entity: 'Payment',
+      entityId: reversal.id,
+      summary: `Reversa registrada en ${q.orderCode ?? q.folio} por $${reversal.amount.toFixed(2)}: ${reason}`,
     });
     return NextResponse.json({ payment: reversal, summary: await paymentSummary(id, orderTotal) }, { status: 201 });
   } catch (e) {

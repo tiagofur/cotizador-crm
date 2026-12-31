@@ -718,3 +718,18 @@ model FolioCounter {
   key   String @id
   value Int    @default(0)
 }
+
+/// Bitácora general de auditoría (append-only, visible solo para ADMIN)
+model AuditLog {
+  id        String   @id @default(cuid())
+  userRole  String
+  userName  String
+  action    String
+  entity    String
+  entityId  String
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+}

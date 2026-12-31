@@ -3,7 +3,7 @@
      DATABASE_URL=file:/tmp/copia.db bun scripts/e2e-bitacora-estado.ts */
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { PATCH, GET } from '@/app/api/quotations/[id]/route';
 const patchQuotation = PATCH;
@@ -33,7 +33,7 @@ async function main() {
   const user = await db.user.create({
     data: { name: 'ZZ-E2E Vendedora', email: `zz-e2e-bit-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role: 'TIENDA' },
   });
-  const cookie = `nahu_session=${createSessionToken({ id: user.id, role: 'TIENDA' })}`;
+  const cookie = `nahu_session=${await createSession({ id: user.id, role: 'TIENDA', passwordHash: user.passwordHash })}`;
   const furniture = await db.furniture.findFirst({ where: { pieces: { some: {} } } });
   if (!furniture) throw new Error('Se necesita al menos un mueble en la copia');
   let quotationId: string | null = null;

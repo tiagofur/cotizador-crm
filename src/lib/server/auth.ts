@@ -6,18 +6,17 @@
  * - Secreto: env AUTH_SECRET o archivo .auth-secret en la raíz
  * ============================================================ */
 
-import { createHmac, randomBytes, scrypt as _scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import type { SessionUserDTO, UserRole } from '@/lib/types';
 
-const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
-
 export const SESSION_COOKIE = 'nahu_session';
 const SESSION_DAYS = 30;
+/** Cada cuánto se actualiza lastSeenAt (evita escribir en cada petición). */
+const LAST_SEEN_EVERY_MS = 5 * 60 * 1000;
 
 /* ---------- Secreto de firma ---------- */
 
@@ -31,11 +30,23 @@ export function getAuthSecret(): string {
     try {
       secret = readFileSync(file, 'utf8').trim();
     } catch {
+      secret = '';
+    }
+    if (!secret) {
       secret = randomBytes(32).toString('hex');
-      writeFileSync(file, secret, { mode: 0o600 });
+      try {
+        writeFileSync(file, secret, { mode: 0o600 });
+      } catch (e) {
+        // Sin secreto persistente las sesiones y tokens se invalidarían en cada reinicio:
+        // mejor fallar con un mensaje que diga qué hacer (p. ej. contenedor de solo lectura).
+        const reason = e instanceof Error ? e.message : String(e);
+        throw new Error(
+          `AUTH_SECRET no está definido y no se pudo guardar ${file} (${reason}). ` +
+            'Define AUTH_SECRET (por ejemplo: openssl rand -hex 32) en el .env del despliegue.'
+        );
+      }
     }
   }
-  if (!secret) secret = 'insecure-dev-secret';
   globalForSecret.authSecret = secret;
   return secret;
 }
@@ -44,19 +55,21 @@ export function getAuthSecret(): string {
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const key = await scrypt(password, salt, 64);
+  // scryptSync evita un bug intermitente de scrypt asíncrono en Bun 1.2 tras I/O de Prisma
+  // y produce exactamente la misma derivación de 64 bytes que Node.js.
+  const key = scryptSync(password, salt, 64);
   return `${salt.toString('hex')}:${key.toString('hex')}`;
 }
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [saltHex, keyHex] = stored.split(':');
   if (!saltHex || !keyHex) return false;
-  const key = await scrypt(password, Buffer.from(saltHex, 'hex'), 64);
+  const key = scryptSync(password, Buffer.from(saltHex, 'hex'), 64);
   const expected = Buffer.from(keyHex, 'hex');
   return key.length === expected.length && timingSafeEqual(key, expected);
 }
 
-/* ---------- Política de contraseñas y bloqueo de intentos ---------- */
+/* ---------- Política de contraseñas ---------- */
 
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -65,6 +78,7 @@ export function passwordProblem(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
     return `La contraseña necesita al menos ${MIN_PASSWORD_LENGTH} caracteres`;
   }
+  if (password.length > 200) return 'La contraseña es demasiado larga';
   return null;
 }
 
@@ -77,54 +91,21 @@ export function generateTempPassword(): string {
   return out;
 }
 
-// Bloqueo en memoria (un solo proceso): 5 fallos seguidos de la misma cuenta desde la misma IP
-// suspenden el login 15 minutos. Con la app expuesta a internet esto frena fuerza bruta.
-const LOGIN_MAX_FAILURES = 5;
-const LOGIN_BLOCK_MS = 15 * 60 * 1000;
-const loginFailures = new Map<string, { count: number; blockedUntil: number }>();
-
-export function loginThrottleKey(identifier: string, ip: string | null): string {
-  return `${identifier.trim().toLowerCase()}|${ip ?? 'local'}`;
-}
-
-/** Milisegundos que faltan para poder volver a intentar; 0 si el login está permitido */
-export function loginBlockedFor(key: string): number {
-  const f = loginFailures.get(key);
-  if (!f) return 0;
-  // Solo hay bloqueo activo si ya se fijó una fecha; el contador de fallos sin bloqueo
-  // se conserva para acumular los 5 intentos (borrarlo aquí lo reiniciaba en cada intento)
-  if (f.blockedUntil <= 0) return 0;
-  const remaining = f.blockedUntil - Date.now();
-  if (remaining <= 0) {
-    // Bloqueo expirado: la cuenta vuelve a empezar de cero
-    loginFailures.delete(key);
-    return 0;
-  }
-  return remaining;
-}
-
-export function recordLoginFailure(key: string): void {
-  // Acota el mapa si alguien roba cuentas desde muchas combinaciones distintas
-  if (loginFailures.size > 1000) {
-    const now = Date.now();
-    for (const [k, v] of loginFailures) if (v.blockedUntil <= now) loginFailures.delete(k);
-  }
-  const f = loginFailures.get(key) ?? { count: 0, blockedUntil: 0 };
-  f.count += 1;
-  if (f.count >= LOGIN_MAX_FAILURES) f.blockedUntil = Date.now() + LOGIN_BLOCK_MS;
-  loginFailures.set(key, f);
-}
-
-export function clearLoginFailures(key: string): void {
-  loginFailures.delete(key);
-}
-
 /* ---------- Token de sesión (payload.payload_firmado) ---------- */
 
 interface SessionPayload {
   uid: string;
   role: UserRole;
+  /** Huella de la contraseña: si cambia, todas las sesiones previas dejan de valer */
+  pv: string;
   exp: number; // epoch ms
+  /** Id de la fila Session (sesiones de navegador) */
+  sid?: string;
+}
+
+/** Huella corta y no reversible del hash guardado (no expone el hash en la cookie). */
+export function passwordVersion(passwordHash: string): string {
+  return createHash('sha256').update(`pv:${passwordHash}`).digest('base64url').slice(0, 16);
 }
 
 function b64url(input: string | Buffer): string {
@@ -135,14 +116,63 @@ function sign(data: string): string {
   return createHmac('sha256', getAuthSecret()).update(data).digest('base64url');
 }
 
-export function createSessionToken(user: { id: string; role: UserRole }): string {
-  const payload: SessionPayload = {
-    uid: user.id,
-    role: user.role,
-    exp: Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
-  };
+function signPayload(payload: SessionPayload): string {
   const body = b64url(JSON.stringify(payload));
   return `${body}.${sign(body)}`;
+}
+
+/** Crea una sesión de navegador (fila Session) y devuelve el token para la cookie. */
+export async function createSession(
+  user: { id: string; role: UserRole; passwordHash: string },
+  meta: { userAgent?: string | null } = {}
+): Promise<string> {
+  const now = Date.now();
+  const expiresAt = new Date(now + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  const sid = randomBytes(24).toString('base64url');
+  await db.session.create({
+    data: { id: sid, userId: user.id, expiresAt, userAgent: meta.userAgent?.slice(0, 200) ?? null },
+  });
+  // Limpieza ocasional: sesiones vencidas o revocadas hace más de una semana
+  if (Math.random() < 0.1) {
+    const cutoff = new Date(now - 7 * 24 * 60 * 60 * 1000);
+    void db.session
+      .deleteMany({ where: { OR: [{ expiresAt: { lt: cutoff } }, { revokedAt: { lt: cutoff } }] } })
+      .catch(() => {});
+  }
+  return signPayload({
+    uid: user.id,
+    role: user.role,
+    pv: passwordVersion(user.passwordHash),
+    exp: expiresAt.getTime(),
+    sid,
+  });
+}
+
+/** Revoca la sesión de esta cookie (cerrar sesión). */
+export async function revokeSessionFromRequest(req: NextRequest): Promise<{ userId: string } | null> {
+  const payload = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!payload?.sid) return null;
+  await db.session
+    .updateMany({ where: { id: payload.sid, revokedAt: null }, data: { revokedAt: new Date() } })
+    .catch(() => {});
+  return { userId: payload.uid };
+}
+
+/** Revoca todas las sesiones de un usuario (opcionalmente menos una). Devuelve cuántas. */
+export async function revokeUserSessions(userId: string, exceptSid?: string): Promise<number> {
+  try {
+    const r = await db.session.updateMany({
+      where: { userId, revokedAt: null, ...(exceptSid ? { id: { not: exceptSid } } : {}) },
+      data: { revokedAt: new Date() },
+    });
+    return r.count;
+  } catch {
+    return 0;
+  }
+}
+
+export function sessionIdFromRequest(req: NextRequest): string | null {
+  return verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value)?.sid ?? null;
 }
 
 export function verifySessionToken(token: string | undefined): SessionPayload | null {
@@ -155,7 +185,7 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString()) as SessionPayload;
-    if (!payload.uid || Date.now() > payload.exp) return null;
+    if (!payload.uid || !payload.pv || !payload.sid || Date.now() > payload.exp) return null;
     return payload;
   } catch {
     return null;
@@ -166,10 +196,19 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
 
 export async function getAuthUser(req: NextRequest): Promise<SessionUserDTO | null> {
   const payload = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!payload) return null;
+  if (!payload || !payload.sid) return null;
   try {
     const user = await db.user.findUnique({ where: { id: payload.uid } });
     if (!user || !user.active) return null;
+    // Contraseña cambiada (por el usuario o por un admin): la sesión vieja ya no vale
+    if (payload.pv !== passwordVersion(user.passwordHash)) return null;
+    const session = await db.session.findUnique({ where: { id: payload.sid } });
+    if (!session || session.userId !== user.id || session.revokedAt || session.expiresAt.getTime() < Date.now()) {
+      return null;
+    }
+    if (Date.now() - session.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) {
+      void db.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
+    }
     return {
       id: user.id,
       name: user.name,

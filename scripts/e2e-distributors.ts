@@ -8,7 +8,7 @@
 import { NextRequest } from 'next/server';
 import { writeFileSync } from 'node:fs';
 import { db } from '@/lib/db';
-import { createSessionToken } from '@/lib/server/auth';
+import { createSession } from '@/lib/server/auth';
 import { round2 } from '@/lib/distributors';
 import { GET as listUsers, POST as createUser } from '@/app/api/users/route';
 import { PATCH as patchUser } from '@/app/api/users/[id]/route';
@@ -88,7 +88,7 @@ async function main() {
   });
   const admin = await db.user.findFirst({ where: { role: 'ADMIN', active: true } });
   if (!admin) throw new Error('No hay usuario ADMIN activo');
-  const adminCookie = cookieOf(createSessionToken({ id: admin.id, role: 'ADMIN' }));
+  const adminCookie = cookieOf(await createSession({ id: admin.id, role: 'ADMIN', passwordHash: admin.passwordHash }));
   // Usuario TIENDA temporal para probar los permisos de administración
   const { hashPassword } = await import('@/lib/server/auth');
   const tiendaUser = await db.user.create({
@@ -99,7 +99,7 @@ async function main() {
       passwordHash: await hashPassword('TiendaE2E2026'),
     },
   });
-  const tiendaCookie = cookieOf(createSessionToken({ id: tiendaUser.id, role: 'TIENDA' }));
+  const tiendaCookie = cookieOf(await createSession({ id: tiendaUser.id, role: 'TIENDA', passwordHash: tiendaUser.passwordHash }));
 
   /** Sesión del portal: pasa por el login real y devuelve la cookie firmada */
   async function portalLogin(identifier: string, password: string) {
@@ -138,7 +138,7 @@ async function main() {
     /* ---------- 2. Primer acceso: contraseña temporal obligatoria ---------- */
     const first = await portalLogin(distA.phone!, tempPassword);
     check(first.status === 200 && first.body.user?.role === 'DISTRIBUIDOR', 'el distribuidor entra con teléfono + contraseña temporal');
-    const cookieA = first.cookie;
+    let cookieA = first.cookie;
     check(!!cookieA, 'el login devuelve la cookie de sesión');
 
     const blockedMe = await meRoute(get('/api/portal/distributor/me', cookieA));
@@ -149,6 +149,11 @@ async function main() {
     check(shortPw.status === 400, 'la contraseña nueva debe tener al menos 8 caracteres (400)');
     const changed = await passwordRoute(send('POST', '/api/portal/distributor/password', cookieA, { current: tempPassword, new: 'ClaveDePrueba2026' }));
     check(changed.status === 200, 'el distribuidor cambia su contraseña temporal');
+    const oldCookieA = cookieA;
+    cookieA = (changed.headers.get('set-cookie') ?? '').split(';')[0];
+    check(!!cookieA && cookieA !== oldCookieA, 'cambiar la contraseña entrega una nueva cookie de sesión');
+    const staleA = await meRoute(get('/api/portal/distributor/me', oldCookieA));
+    check(staleA.status === 401, 'la cookie anterior al cambio de contraseña deja de servir (401)');
 
     const me = (await (await meRoute(get('/api/portal/distributor/me', cookieA))).json()) as Json;
     check(me.distributor?.id === distA.id && Math.abs(me.distributor.discount - (settings!.distributorDiscount)) < 1e-9, 'perfil del distribuidor con su descuento', `${(me.distributor?.discount * 100).toFixed(0)} %`);
@@ -177,7 +182,7 @@ async function main() {
 
     /* ---------- 5. Clientes finales: propios y aislados ---------- */
     const secondUser = (await (await createUser(send('POST', '/api/users', adminCookie, { name: 'ZZ E2E Distribuidor B', role: 'DISTRIBUIDOR', clientId: distB.id }))).json()) as Json;
-    const cookieB = (await portalLogin(distB.phone!, secondUser.tempPassword)).cookie;
+    let cookieB = (await portalLogin(distB.phone!, secondUser.tempPassword)).cookie;
     // Con la contraseña temporal pendiente, TODA ruta del portal responde CHANGE_PASSWORD salvo la del cambio
     const stillLocked: [string, Response][] = [
       ['GET /me', await meRoute(get('/api/portal/distributor/me', cookieB))],
@@ -200,8 +205,9 @@ async function main() {
     }
     const pwB = await passwordRoute(send('POST', '/api/portal/distributor/password', cookieB, { current: secondUser.tempPassword, new: 'ClaveDePrueba2026' }));
     check(pwB.status === 200, 'segundo distribuidor con sesión propia');
+    cookieB = (pwB.headers.get('set-cookie') ?? '').split(';')[0];
     const unlockedB = await meRoute(get('/api/portal/distributor/me', cookieB));
-    check(unlockedB.status === 200, 'cambiar la contraseña libera el resto del portal con la misma sesión');
+    check(unlockedB.status === 200, 'cambiar la contraseña libera el resto del portal con la nueva sesión');
 
     const cust = (await (await createCustomer(send('POST', '/api/portal/distributor/customers', cookieA, {
       name: 'ZZ E2E Cliente final', phone: '322 111 2222', email: 'final@test.mx', address: 'Calle 1', city: 'Vallarta',

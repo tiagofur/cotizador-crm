@@ -192,6 +192,20 @@ model User {
   updatedAt          DateTime @updatedAt
 }
 
+/// Sesión del navegador. La cookie firmada lleva su id; cerrar sesión la revoca
+/// (un token copiado deja de servir aunque no haya vencido).
+model Session {
+  id         String    @id
+  userId     String
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?
+
+  @@index([userId])
+}
+
 // Cliente final del distribuidor. Pertenece a la ficha CRM del distribuidor (kind DISTRIBUIDOR)
 // y es la única vía por la que entra a la fábrica: no aparece en el CRM, reportes ni alertas.
 model EndCustomer {

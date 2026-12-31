@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword, passwordProblem, setSessionCookie } from '@/lib/server/auth';
+import { createSession, hashPassword, passwordProblem, setSessionCookie } from '@/lib/server/auth';
 import type { SessionUserDTO, UserRole } from '@/lib/types';
 
 /** Primer arranque: crea al ADMIN inicial. Solo funciona mientras no exista ningún usuario. */
@@ -33,7 +33,13 @@ export async function POST(req: NextRequest) {
       mustChangePassword: false,
     };
     const res = NextResponse.json({ user: dto });
-    setSessionCookie(res, createSessionToken({ id: user.id, role: user.role as UserRole }));
+    setSessionCookie(
+      res,
+      await createSession(
+        { id: user.id, role: user.role as UserRole, passwordHash: user.passwordHash },
+        { userAgent: req.headers.get('user-agent') }
+      )
+    );
     return res;
   } catch (e: unknown) {
     const msg = e instanceof Error && e.message.includes('Unique') ? 'Ese correo ya está registrado' : 'Error al crear el usuario administrador';

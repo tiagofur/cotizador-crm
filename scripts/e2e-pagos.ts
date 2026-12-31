@@ -4,7 +4,7 @@
      DATABASE_URL=file:/tmp/copia.db bun scripts/e2e-pagos.ts */
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { createSessionToken, hashPassword } from '@/lib/server/auth';
+import { createSession, hashPassword } from '@/lib/server/auth';
 import { POST as createQuotation } from '@/app/api/quotations/route';
 import { PUT, PATCH, DELETE } from '@/app/api/quotations/[id]/route';
 import { POST as orderRoute } from '@/app/api/quotations/[id]/order/route';
@@ -38,7 +38,7 @@ async function main() {
   const user = await db.user.create({
     data: { name: 'ZZ-E2E Cobranza', email: `zz-e2e-pag-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role: 'TIENDA' },
   });
-  const cookie = `nahu_session=${createSessionToken({ id: user.id, role: 'TIENDA' })}`;
+  const cookie = `nahu_session=${await createSession({ id: user.id, role: 'TIENDA', passwordHash: user.passwordHash })}`;
   const furniture = await db.furniture.findFirst({ where: { active: true, pieces: { some: {} } }, orderBy: { order: 'asc' } });
   if (!furniture) throw new Error('Se necesita al menos un mueble en la base');
   const base = { clientName: 'ZZ-E2E Pagos', finish: 'BLANCO', applyDistributor: false };
@@ -161,7 +161,7 @@ async function main() {
     const del = await DELETE(req('DELETE', `/api/quotations/${id}`, cookie), P(id));
     // TIENDA no borra documentos (403): se prueba el bloqueo con un admin
     const admin = await db.user.create({ data: { name: 'ZZ-E2E Admin', email: `zz-e2e-pagadm-${stamp}@test.local`, passwordHash: await hashPassword('x'.repeat(12)), role: 'ADMIN' } });
-    const adminCookie = `nahu_session=${createSessionToken({ id: admin.id, role: 'ADMIN' })}`;
+    const adminCookie = `nahu_session=${await createSession({ id: admin.id, role: 'ADMIN', passwordHash: admin.passwordHash })}`;
     try {
       const delAdmin = await DELETE(req('DELETE', `/api/quotations/${id}`, adminCookie), P(id));
       check(del.status === 403 && delAdmin.status === 409, 'un pedido con cobros no se borra (409); se cancela', `${del.status}/${delAdmin.status}`);

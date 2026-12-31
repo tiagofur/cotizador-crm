@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { generateTempPassword, hashPassword, passwordProblem, requireRole } from '@/lib/server/auth';
+import { generateTempPassword, hashPassword, passwordProblem, requireRole, revokeUserSessions } from '@/lib/server/auth';
 import { normalizePhone, toUserDTO, userInclude } from '@/lib/server/users';
 import type { UserRole } from '@/lib/types';
 import { USER_ROLES } from '@/lib/types';
@@ -108,6 +108,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
 
     const user = await db.user.update({ where: { id }, data, include: userInclude });
+    if (data.passwordHash || data.active === false) {
+      await revokeUserSessions(id);
+    }
     return NextResponse.json({ user: toUserDTO(user), ...(tempPassword ? { tempPassword } : {}) });
   } catch (e) {
     const unique = typeof e === 'object' && e !== null && 'code' in e && (e as { code?: unknown }).code === 'P2002';
@@ -130,5 +133,6 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     if (otherAdmins === 0) return NextResponse.json({ error: 'No puedes eliminar al único administrador' }, { status: 409 });
   }
   await db.user.delete({ where: { id } });
+  await db.session.deleteMany({ where: { userId: id } }).catch(() => {});
   return NextResponse.json({ ok: true });
 }

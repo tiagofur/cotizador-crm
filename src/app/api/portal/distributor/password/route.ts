@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { hashPassword, passwordProblem, verifyPassword } from '@/lib/server/auth';
+import {
+  createSession,
+  hashPassword,
+  passwordProblem,
+  revokeUserSessions,
+  setSessionCookie,
+  verifyPassword,
+} from '@/lib/server/auth';
 import { distributorGuard } from '@/lib/server/distributors';
+import type { UserRole } from '@/lib/types';
 
 /** Cambio de contraseña desde el portal. La primera vez se hace con la contraseña temporal
- *  y libera el resto del portal. */
+ *  y libera el resto del portal. Cierra sesiones anteriores y renueva esta. */
 export async function POST(req: NextRequest) {
   const g = await distributorGuard(req, { allowPasswordChange: true });
   if (!g.ok) return g.response;
@@ -21,11 +29,21 @@ export async function POST(req: NextRequest) {
     if (next === current) {
       return NextResponse.json({ error: 'La nueva contraseña debe ser diferente a la actual' }, { status: 400 });
     }
+    const passwordHash = await hashPassword(next);
     await db.user.update({
       where: { id: user.id },
-      data: { passwordHash: await hashPassword(next), mustChangePassword: false },
+      data: { passwordHash, mustChangePassword: false },
     });
-    return NextResponse.json({ ok: true });
+    await revokeUserSessions(user.id);
+    const res = NextResponse.json({ ok: true });
+    setSessionCookie(
+      res,
+      await createSession(
+        { id: user.id, role: user.role as UserRole, passwordHash },
+        { userAgent: req.headers.get('user-agent') }
+      )
+    );
+    return res;
   } catch {
     return NextResponse.json({ error: 'No se pudo cambiar la contraseña' }, { status: 400 });
   }

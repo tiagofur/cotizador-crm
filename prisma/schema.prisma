@@ -353,6 +353,7 @@ model Quotation {
   dues              PaymentDue[]
   deliveries              Delivery[]
   cases                   WarrantyCase[]
+  internalNotes           Note[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 }
@@ -732,4 +733,22 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entity, entityId])
+}
+
+/// Notas internas cronológicas (nunca se imprimen en PDFs ni se exponen en el portal)
+model Note {
+  id          String     @id @default(cuid())
+  quotationId String?
+  quotation   Quotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  /// Reservado para enlazar tareas en la issue de Tareas (#59)
+  taskId      String?
+  text        String
+  authorId    String?
+  authorName  String
+  createdAt   DateTime   @default(now())
+  editedAt    DateTime?
+  editedBy    String?
+
+  @@index([quotationId, createdAt])
+  @@index([taskId, createdAt])
 }

@@ -61,6 +61,7 @@ import PaymentsPanel from '@/components/quotes/payments-panel';
 import DeliveriesPanel from '@/components/quotes/deliveries-panel';
 import CasesPanel from '@/components/quotes/cases-panel';
 import ProductionInstallCard from '@/components/quotes/production-install-card';
+import { QuotationNotes } from '@/components/notes/quotation-notes';
 
 const STATUS_DOT: Record<QuotationStatus, string> = {
   SOLICITUD: 'bg-indigo-500',
@@ -605,6 +606,8 @@ export default function QuoteDetailDialog({
           </div>
         </div>
       )}
+
+      <QuotationNotes quotationId={qt.id} />
     </div>
   );
 

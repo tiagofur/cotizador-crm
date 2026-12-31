@@ -5,8 +5,15 @@ import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Copy, ImageOff, Loader2, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { useSession } from '@/lib/use-session';
+import { NewLineInline, createFurnitureLine } from './furniture-filters';
 import { money, num2 } from '@/lib/format';
 import { pieceAreaM2, pieceEdgeMl } from '@/lib/pricing';
+import {
+  evaluateFormula,
+  normalizeFormula,
+  parseMaterialThicknessMm,
+} from '@/lib/piece-formulas';
 import type { CatalogData, FurnitureDTO, FurnitureInput, MaterialDTO } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -51,7 +58,6 @@ import {
 interface Props {
   furniture: FurnitureDTO | null;
   catalog: CatalogData;
-  categories: string[];
   onSaved: (isNew: boolean) => void;
   onCancel: () => void;
 }
@@ -84,15 +90,26 @@ function flagPatch(flag: FlagKey, value: boolean): Partial<DraftPiece> {
   }
 }
 
-export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCancel }: Props) {
+export function FurnitureEditor({ furniture, catalog, onSaved, onCancel }: Props) {
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
   const isNew = !furniture;
 
+  const { user } = useSession();
+  const isAdmin = user?.role === 'ADMIN';
   const [draft, setDraft] = useState<FurnitureDraft>(() =>
-    furniture ? draftFromFurniture(furniture) : emptyDraft()
+    furniture
+      ? draftFromFurniture(furniture)
+      : { ...emptyDraft(), lineId: catalog.lines.find((l) => l.active)?.id ?? '' }
   );
+  /* Sugerencias de categoría: las de la línea elegida (nivel 2 depende del nivel 1) */
+  const lineCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of catalog.furniture) if (!draft.lineId || f.lineId === draft.lineId) set.add(f.category);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [catalog, draft.lineId]);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [showFormulas, setShowFormulas] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const matById = useMemo(() => materialsById(catalog), [catalog]);
@@ -110,13 +127,111 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
     [catalog]
   );
 
+  /* ---------- fórmulas paramétricas ---------- */
+  const formulaErrors = useMemo(() => {
+    const errors = new Map<string, { length?: string; width?: string }>();
+    const w = Number(draft.width) || 0;
+    const h = Number(draft.height) || 0;
+    const d = Number(draft.depth) || 0;
+    const dd = Math.max(0, Number(draft.depthDeduction) || 0);
+    for (const p of draft.pieces) {
+      const mat = p.materialId ? matById.get(p.materialId) : undefined;
+      const ctx = {
+        width: w,
+        height: h,
+        depth: d,
+        depthDeduction: dd,
+        thicknessMm: parseMaterialThicknessMm(mat?.thickness),
+      };
+      const entry: { length?: string; width?: string } = {};
+      const lf = normalizeFormula(p.lengthFormula);
+      if (lf) {
+        const r = evaluateFormula(lf, ctx);
+        if (!r.ok) entry.length = r.error;
+      }
+      const wf = normalizeFormula(p.widthFormula);
+      if (wf) {
+        const r = evaluateFormula(wf, ctx);
+        if (!r.ok) entry.width = r.error;
+      }
+      if (entry.length || entry.width) errors.set(p.key, entry);
+    }
+    return errors;
+  }, [draft.width, draft.height, draft.depth, draft.depthDeduction, draft.pieces, matById]);
+
+  const formulaCount = useMemo(
+    () =>
+      draft.pieces.filter(
+        (p) => Boolean(normalizeFormula(p.lengthFormula) || normalizeFormula(p.widthFormula))
+      ).length,
+    [draft.pieces]
+  );
+
+  function recomputeDraftPieces(nextDraft: FurnitureDraft): FurnitureDraft {
+    const w = Number(nextDraft.width) || 0;
+    const h = Number(nextDraft.height) || 0;
+    const d = Number(nextDraft.depth) || 0;
+    const dd = Math.max(0, Number(nextDraft.depthDeduction) || 0);
+    let changed = false;
+    const pieces = nextDraft.pieces.map((p) => {
+      const lf = normalizeFormula(p.lengthFormula);
+      const wf = normalizeFormula(p.widthFormula);
+      if (!lf && !wf) return p;
+      const mat = p.materialId ? matById.get(p.materialId) : undefined;
+      const ctx = {
+        width: w,
+        height: h,
+        depth: d,
+        depthDeduction: dd,
+        thicknessMm: parseMaterialThicknessMm(mat?.thickness),
+      };
+      let nextLength = p.length;
+      let nextWidth = p.width;
+      if (lf) {
+        const r = evaluateFormula(lf, ctx);
+        if (r.ok) nextLength = String(r.value);
+      }
+      if (wf) {
+        const r = evaluateFormula(wf, ctx);
+        if (r.ok) nextWidth = String(r.value);
+      }
+      if (nextLength === p.length && nextWidth === p.width) return p;
+      changed = true;
+      return { ...p, length: nextLength, width: nextWidth };
+    });
+    return changed ? { ...nextDraft, pieces } : nextDraft;
+  }
+
   /* ---------- mutadores de draft ---------- */
-  const patchDraft = (patch: Partial<FurnitureDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const patchDraft = (patch: Partial<FurnitureDraft>) =>
+    setDraft((d) => {
+      const next = { ...d, ...patch };
+      const dimChanged =
+        patch.width !== undefined ||
+        patch.height !== undefined ||
+        patch.depth !== undefined ||
+        patch.depthDeduction !== undefined;
+      if (!dimChanged) return next;
+      if (
+        patch.width !== undefined &&
+        d.appliesCountertop &&
+        Math.abs((Number(d.countertopWidthM) || 0) - (Number(d.width) || 0) / 1000) < 0.005
+      ) {
+        const newW = Number(patch.width) || 0;
+        next.countertopWidthM = String(Math.round((newW / 1000) * 1000) / 1000);
+      }
+      return recomputeDraftPieces(next);
+    });
   const updatePiece = (key: string, patch: Partial<DraftPiece>) =>
-    setDraft((d) => ({
-      ...d,
-      pieces: d.pieces.map((p) => (p.key === key ? { ...p, ...patch } : p)),
-    }));
+    setDraft((d) => {
+      const pieces = d.pieces.map((p) => (p.key === key ? { ...p, ...patch } : p));
+      const needsRecompute =
+        patch.materialId !== undefined ||
+        patch.lengthFormula !== undefined ||
+        patch.widthFormula !== undefined;
+      const next = { ...d, pieces };
+      return needsRecompute ? recomputeDraftPieces(next) : next;
+    });
   const updateHardware = (key: string, patch: Partial<DraftHardware>) =>
     setDraft((d) => ({
       ...d,
@@ -187,15 +302,26 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
       toast.error('El código y el nombre del mueble son obligatorios');
       return;
     }
+    if (formulaErrors.size > 0) {
+      const [firstKey, firstErr] = Array.from(formulaErrors.entries())[0];
+      const badPiece = draft.pieces.find((p) => p.key === firstKey);
+      const axis = firstErr.length ? 'largo' : 'ancho';
+      const msg = firstErr.length || firstErr.width || 'expresión inválida';
+      toast.error(`Fórmula inválida en "${badPiece?.name || 'Pieza'}" (${axis}): ${msg}`);
+      setShowFormulas(true);
+      return;
+    }
     setSaving(true);
     try {
       const input: FurnitureInput = {
         code: draft.code.trim(),
         name: draft.name.trim(),
         category: draft.category.trim() || 'Otro',
+        lineId: draft.lineId || null,
         width: Number(draft.width) || 0,
         height: Number(draft.height) || 0,
         depth: Number(draft.depth) || 0,
+        depthDeduction: Math.max(0, Number(draft.depthDeduction) || 0),
         imageUrl: draft.imageUrl.trim() || null,
         notes: draft.notes.trim() || null,
         appliesCountertop: draft.appliesCountertop,
@@ -206,6 +332,8 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
           qty: Math.max(1, Number(p.qty) || 1),
           length: Number(p.length) || 0,
           width: Number(p.width) || 0,
+          lengthFormula: normalizeFormula(p.lengthFormula),
+          widthFormula: normalizeFormula(p.widthFormula),
           materialId: p.materialId || null,
           isFront: p.isFront,
           grain: p.grain,
@@ -271,6 +399,36 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
             />
           </div>
           <div className="order-2 space-y-1.5 lg:order-none">
+            <Label htmlFor="ed-line">Línea</Label>
+            <div className="flex items-center gap-1">
+              <select
+                id="ed-line"
+                value={draft.lineId}
+                onChange={(e) => patchDraft({ lineId: e.target.value })}
+                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <option value="">Sin línea</option>
+                {catalog.lines
+                  .filter((l) => l.active || l.id === draft.lineId)
+                  .map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+              </select>
+              {isAdmin && (
+                <NewLineInline
+                  onCreate={async (name) => {
+                    const line = await createFurnitureLine(name);
+                    if (!line) throw new Error('line-create-failed');
+                    await fetchCatalog();
+                    patchDraft({ lineId: line.id });
+                  }}
+                />
+              )}
+            </div>
+          </div>
+          <div className="order-2 space-y-1.5 lg:order-none">
             <Label htmlFor="ed-cat">Categoría</Label>
             <Input
               id="ed-cat"
@@ -280,12 +438,12 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
               placeholder="Alacena"
             />
             <datalist id="ed-cat-list">
-              {categories.map((c) => (
+              {lineCategories.map((c) => (
                 <option key={c} value={c} />
               ))}
             </datalist>
           </div>
-          <div className="order-4 col-span-2 grid grid-cols-3 gap-2 lg:order-none lg:col-span-2">
+          <div className="order-4 col-span-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:order-none lg:col-span-2">
             <div className="space-y-1.5">
               <Label htmlFor="ed-w">Ancho</Label>
               <Input
@@ -320,6 +478,24 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
                 onChange={(e) => patchDraft({ depth: e.target.value })}
                 className="text-right"
                 aria-label="Fondo en milímetros"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="ed-dd"
+                title="Milímetros que se restan al fondo total para obtener el fondo de las piezas (Z = Fondo − Resta), p. ej. 20 mm por puerta"
+              >
+                Resta fondo
+              </Label>
+              <Input
+                id="ed-dd"
+                type="number"
+                min="0"
+                value={draft.depthDeduction}
+                onChange={(e) => patchDraft({ depthDeduction: e.target.value })}
+                className="text-right"
+                aria-label="Resta de fondo en milímetros"
+                title="Milímetros que se restan al fondo total para obtener el fondo de las piezas (Z = Fondo − Resta), p. ej. 20 mm por puerta"
               />
             </div>
           </div>
@@ -438,11 +614,27 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
           <h3 id="ed-pieces" className={sectionTitle}>
             Despiece <span className="font-normal normal-case text-stone-400">({draft.pieces.length})</span>
           </h3>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="text-xs text-stone-500">
               Costo blanco:{' '}
               <strong className="text-sm font-semibold text-stone-900">{money(totals.cost)}</strong>
             </span>
+            <Button
+              type="button"
+              size="sm"
+              variant={showFormulas ? 'secondary' : 'outline'}
+              onClick={() => setShowFormulas((v) => !v)}
+              className={
+                formulaErrors.size > 0
+                  ? 'border-red-300 text-red-700 hover:bg-red-50'
+                  : showFormulas
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : ''
+              }
+            >
+              <span className="font-mono text-xs font-semibold">fx</span>
+              Fórmulas ({formulaCount})
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -454,6 +646,21 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
             </Button>
           </div>
         </div>
+        {showFormulas && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+            <span>
+              Variables:{' '}
+              <strong className="font-mono">X</strong> = Ancho ·{' '}
+              <strong className="font-mono">Y</strong> = Alto ·{' '}
+              <strong className="font-mono">Z</strong> = Fondo − Resta ·{' '}
+              <strong className="font-mono">D</strong> = Fondo ·{' '}
+              <strong className="font-mono">E</strong> = Espesor
+            </span>
+            <span className="text-amber-800/80">
+              Al cambiar las medidas o el material, las piezas con fórmula se recalculan solas.
+            </span>
+          </div>
+        )}
         <div className="rounded-lg border border-stone-200 max-h-80 overflow-y-auto overflow-x-auto">
           <Table>
             <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-white">
@@ -510,25 +717,101 @@ export function FurnitureEditor({ furniture, catalog, categories, onSaved, onCan
                         aria-label={`Código de la pieza ${i + 1}`}
                       />
                     </TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={p.length}
-                        onChange={(e) => updatePiece(p.key, { length: e.target.value })}
-                        className={`${inputCls} w-20 text-right`}
-                        aria-label={`Largo en mm de la pieza ${i + 1}`}
-                      />
+                    <TableCell className="align-top">
+                      <div className="space-y-1">
+                        <div className="relative flex items-center">
+                          <Input
+                            type="number"
+                            min="0"
+                            value={p.length}
+                            onChange={(e) =>
+                              updatePiece(p.key, {
+                                length: e.target.value,
+                                lengthFormula: '',
+                              })
+                            }
+                            className={`${inputCls} ${showFormulas ? 'w-24' : 'w-20'} text-right ${normalizeFormula(p.lengthFormula) ? 'pr-6 border-amber-300 bg-amber-50/40' : ''}`}
+                            aria-label={`Largo en mm de la pieza ${i + 1}`}
+                            title={
+                              normalizeFormula(p.lengthFormula)
+                                ? `Fórmula: ${p.lengthFormula} (editar manualmente la quita)`
+                                : 'Largo fijo en mm'
+                            }
+                          />
+                          {normalizeFormula(p.lengthFormula) && (
+                            <span
+                              className="pointer-events-none absolute right-1.5 font-mono text-[10px] font-semibold text-amber-700"
+                              aria-hidden
+                            >
+                              fx
+                            </span>
+                          )}
+                        </div>
+                        {showFormulas && (
+                          <div>
+                            <Input
+                              value={p.lengthFormula}
+                              onChange={(e) => updatePiece(p.key, { lengthFormula: e.target.value })}
+                              placeholder="ej. Y - 2*E"
+                              className={`h-6 w-24 px-1.5 font-mono text-[10px] ${formulaErrors.get(p.key)?.length ? 'border-red-400 text-red-700 focus-visible:ring-red-400' : ''}`}
+                              aria-label={`Fórmula de largo de la pieza ${i + 1}`}
+                            />
+                            {formulaErrors.get(p.key)?.length && (
+                              <p className="mt-0.5 max-w-24 text-[10px] leading-tight text-red-600">
+                                {formulaErrors.get(p.key)?.length}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </TableCell>
-                    <TableCell>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={p.width}
-                        onChange={(e) => updatePiece(p.key, { width: e.target.value })}
-                        className={`${inputCls} w-20 text-right`}
-                        aria-label={`Ancho en mm de la pieza ${i + 1}`}
-                      />
+                    <TableCell className="align-top">
+                      <div className="space-y-1">
+                        <div className="relative flex items-center">
+                          <Input
+                            type="number"
+                            min="0"
+                            value={p.width}
+                            onChange={(e) =>
+                              updatePiece(p.key, {
+                                width: e.target.value,
+                                widthFormula: '',
+                              })
+                            }
+                            className={`${inputCls} ${showFormulas ? 'w-24' : 'w-20'} text-right ${normalizeFormula(p.widthFormula) ? 'pr-6 border-amber-300 bg-amber-50/40' : ''}`}
+                            aria-label={`Ancho en mm de la pieza ${i + 1}`}
+                            title={
+                              normalizeFormula(p.widthFormula)
+                                ? `Fórmula: ${p.widthFormula} (editar manualmente la quita)`
+                                : 'Ancho fijo en mm'
+                            }
+                          />
+                          {normalizeFormula(p.widthFormula) && (
+                            <span
+                              className="pointer-events-none absolute right-1.5 font-mono text-[10px] font-semibold text-amber-700"
+                              aria-hidden
+                            >
+                              fx
+                            </span>
+                          )}
+                        </div>
+                        {showFormulas && (
+                          <div>
+                            <Input
+                              value={p.widthFormula}
+                              onChange={(e) => updatePiece(p.key, { widthFormula: e.target.value })}
+                              placeholder="ej. X - 2*E"
+                              className={`h-6 w-24 px-1.5 font-mono text-[10px] ${formulaErrors.get(p.key)?.width ? 'border-red-400 text-red-700 focus-visible:ring-red-400' : ''}`}
+                              aria-label={`Fórmula de ancho de la pieza ${i + 1}`}
+                            />
+                            {formulaErrors.get(p.key)?.width && (
+                              <p className="mt-0.5 max-w-24 text-[10px] leading-tight text-red-600">
+                                {formulaErrors.get(p.key)?.width}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <Select

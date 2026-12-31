@@ -43,6 +43,8 @@ export interface PieceLike {
   qty: number;
   length: number; // mm
   width: number; // mm
+  lengthFormula?: string | null;
+  widthFormula?: string | null;
   materialId?: string | null;
   material?: MaterialLike | null;
   /** Es pieza de frente: usa el material del frente del perfil de acabado */
@@ -69,6 +71,7 @@ export interface FurnitureLike {
   width: number;
   height: number;
   depth: number;
+  depthDeduction?: number;
   imageUrl?: string | null;
   appliesCountertop: boolean;
   countertopWidthM: number;

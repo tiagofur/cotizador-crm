@@ -32,6 +32,8 @@ import { FurnitureDetail } from '@/components/furniture/FurnitureDetail';
 import { FurnitureEditor } from '@/components/furniture/FurnitureEditor';
 import { FurnitureImage } from '@/components/furniture/FurnitureImage';
 import { normalizeText } from '@/components/furniture/furniture-utils';
+import { ALL, LineChips, createFurnitureLine, useLineCategoryFilter } from '@/components/furniture/furniture-filters';
+import { useSession } from '@/lib/use-session';
 
 type SortId = 'original' | 'name' | 'price';
 
@@ -49,7 +51,12 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
   const fetchCatalog = useAppStore((s) => s.fetchCatalog);
 
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<string>('ALL');
+  const { user } = useSession();
+  const isAdmin = user?.role === 'ADMIN';
+  const allFurniture = useMemo<FurnitureDTO[]>(() => catalog?.furniture ?? [], [catalog]);
+  const { lineId, setLineId, category, setCategory, categories: filterCategories, counts, matches, reset } =
+    useLineCategoryFilter(allFurniture);
+  const visibleLines = useMemo(() => (catalog?.lines ?? []).filter((l) => l.active), [catalog]);
   const [sort, setSort] = useState<SortId>('original');
 
   const [open, setOpen] = useState(false);
@@ -60,6 +67,7 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
   /* Los muebles retirados del catálogo se ocultan por defecto (siguen en cotizaciones viejas) */
   const [showRetired, setShowRetired] = useState(false);
   const [toggleBusy, setToggleBusy] = useState(false);
+  const [duplicateBusy, setDuplicateBusy] = useState(false);
   const returnScroll = useRef(0);
   const firstRender = useRef(true);
 
@@ -73,13 +81,6 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
     window.scrollTo({ top: open ? 0 : returnScroll.current });
   }, [open]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const f of catalog?.furniture ?? []) set.add(f.category);
-    if (set.size === 0) set.add('Otro');
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [catalog]);
-
   const retiredCount = (catalog?.furniture ?? []).filter((f) => !f.active).length;
 
   const filtered = useMemo(() => {
@@ -89,16 +90,14 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
     if (q) {
       list = list.filter((f) => normalizeText(f.code).includes(q) || normalizeText(f.name).includes(q));
     }
-    if (category !== 'ALL') {
-      list = list.filter((f) => f.category === category);
-    }
+    list = list.filter(matches);
     if (sort === 'name') {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'es'));
     } else if (sort === 'price' && catalog) {
       list = [...list].sort((a, b) => priceOf(catalog, a, 'BLANCO') - priceOf(catalog, b, 'BLANCO'));
     }
     return list;
-  }, [catalog, search, category, sort, showRetired]);
+  }, [catalog, search, matches, sort, showRetired]);
 
   const selected: FurnitureDTO | null = catalog?.furniture.find((f) => f.id === selectedId) ?? null;
   const showEditor = open && mode === 'edit';
@@ -146,6 +145,71 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
     }
   }
 
+  async function handleDuplicate() {
+    if (!selected) return;
+    setDuplicateBusy(true);
+    try {
+      const existingCodes = new Set((catalog?.furniture ?? []).map((f) => f.code.toUpperCase()));
+      let code = `${selected.code}-COPIA`;
+      let idx = 2;
+      while (existingCodes.has(code.toUpperCase())) {
+        code = `${selected.code}-COPIA-${idx++}`;
+      }
+      const payload = {
+        code,
+        name: `${selected.name} (copia)`,
+        category: selected.category,
+        lineId: selected.lineId,
+        width: selected.width,
+        height: selected.height,
+        depth: selected.depth,
+        depthDeduction: selected.depthDeduction,
+        imageUrl: selected.imageUrl,
+        notes: selected.notes,
+        appliesCountertop: selected.appliesCountertop,
+        countertopWidthM: selected.countertopWidthM,
+        pieces: selected.pieces.map((p) => ({
+          name: p.name,
+          code: p.code,
+          qty: p.qty,
+          length: p.length,
+          width: p.width,
+          lengthFormula: p.lengthFormula,
+          widthFormula: p.widthFormula,
+          materialId: p.materialId,
+          isFront: p.isFront,
+          grain: p.grain,
+          bandLong1: p.bandLong1,
+          bandLong2: p.bandLong2,
+          bandShort1: p.bandShort1,
+          bandShort2: p.bandShort2,
+        })),
+        hardware: selected.hardwareItems.map((hi) => ({
+          hardwareId: hi.hardwareId,
+          qty: hi.qty,
+        })),
+      };
+      const res = await fetch('/api/furniture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast.error(data?.error || 'No se pudo duplicar el mueble');
+        return;
+      }
+      await fetchCatalog();
+      setSelectedId(data.id);
+      setMode('edit');
+      toast.success(`Mueble duplicado como ${data.code}`);
+    } catch {
+      toast.error('No se pudo duplicar el mueble');
+    } finally {
+      setDuplicateBusy(false);
+    }
+  }
+
   async function handleDelete() {
     if (!selected) return;
     setDeleteBusy(true);
@@ -189,7 +253,6 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
           <FurnitureEditor
             furniture={selected}
             catalog={catalog}
-            categories={categories}
             onSaved={(isNew) => {
               if (isNew) {
                 closeDialog();
@@ -209,6 +272,8 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
           <FurnitureDetail
             furniture={selected}
             onEdit={() => setMode('edit')}
+            onDuplicate={() => void handleDuplicate()}
+            duplicateBusy={duplicateBusy}
             onDelete={() => setConfirmDelete(true)}
             onToggleActive={() => void toggleActive()}
             toggleBusy={toggleBusy}
@@ -255,7 +320,7 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
   return (
     <div>
       {/* Toolbar: sticky solo en desktop (en móvil ocuparía un tercio de pantalla) */}
-      <div className="lg:sticky lg:top-24 z-30 -mx-4 mb-4 border-b border-stone-200 bg-stone-50/95 px-4 py-3 lg:backdrop-blur">
+      <div className="lg:sticky lg:top-14 z-30 -mx-4 mb-4 border-b border-stone-200 bg-stone-50/95 px-4 py-3 lg:backdrop-blur">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" aria-hidden />
@@ -273,8 +338,8 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
                 <SelectValue placeholder="Categoría" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Todas las categorías</SelectItem>
-                {categories.map((c) => (
+                <SelectItem value={ALL}>Todas las categorías</SelectItem>
+                {filterCategories.map((c) => (
                   <SelectItem key={c} value={c}>
                     {c}
                   </SelectItem>
@@ -315,6 +380,25 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
             </Button>
           </div>
         </div>
+        <div className="mt-3">
+          <LineChips
+            lines={visibleLines}
+            lineId={lineId}
+            onChange={setLineId}
+            counts={counts}
+            total={allFurniture.length}
+            onCreate={
+              isAdmin
+                ? async (name) => {
+                    const line = await createFurnitureLine(name);
+                    if (!line) throw new Error('line-create-failed');
+                    await fetchCatalog();
+                    setLineId(line.id);
+                  }
+                : undefined
+            }
+          />
+        </div>
         <p className="mt-2 text-xs text-stone-500" role="status" aria-live="polite">
           Mostrando <strong className="text-stone-700">{filtered.length}</strong> de{' '}
           <strong className="text-stone-700">
@@ -338,7 +422,7 @@ export default function FurnitureTab({ onNavigate }: TabProps) {
             className="mt-4"
             onClick={() => {
               setSearch('');
-              setCategory('ALL');
+              reset();
               setSort('original');
             }}
           >

@@ -207,6 +207,8 @@ export interface PieceDTO {
   qty: number;
   length: number;
   width: number;
+  lengthFormula: string | null;
+  widthFormula: string | null;
   materialId: string | null;
   material: MaterialDTO | null;
   isFront: boolean;
@@ -231,9 +233,12 @@ export interface FurnitureDTO {
   code: string;
   name: string;
   category: string;
+  /** Línea de producto (nivel 1 del filtro); null en datos previos al backfill */
+  lineId: string | null;
   width: number;
   height: number;
   depth: number;
+  depthDeduction: number;
   imageUrl: string | null;
   notes: string | null;
   appliesCountertop: boolean;
@@ -280,8 +285,16 @@ export interface SettingsDTO {
   deliveryDaysMaquila: number;
 }
 
+export interface FurnitureLineDTO {
+  id: string;
+  name: string;
+  order: number;
+  active: boolean;
+}
+
 export interface CatalogData {
   furniture: FurnitureDTO[];
+  lines: FurnitureLineDTO[];
   materials: MaterialDTO[];
   hardware: HardwareDTO[];
   finishProfiles: FinishProfileDTO[];
@@ -514,6 +527,8 @@ export interface PieceInput {
   qty: number;
   length: number;
   width: number;
+  lengthFormula: string | null;
+  widthFormula: string | null;
   materialId: string | null;
   isFront: boolean;
   grain: boolean;
@@ -527,9 +542,12 @@ export interface FurnitureInput {
   code: string;
   name: string;
   category: string;
+  /** Línea de producto (nivel 1 del filtro); null en datos previos al backfill */
+  lineId: string | null;
   width: number;
   height: number;
   depth: number;
+  depthDeduction: number;
   imageUrl?: string | null;
   notes?: string | null;
   appliesCountertop: boolean;

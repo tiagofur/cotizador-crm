@@ -9,13 +9,14 @@ const SETTINGS_NUM_KEYS = ['saleFactor', 'ivaRate', 'distributorDiscount', 'labo
 const MATERIAL_NUM_KEYS = ['costPerM2', 'costPerMl', 'edgeBandCostMl', 'sheetWidth', 'sheetLength', 'sheetCost'];
 const HARDWARE_NUM_KEYS = ['unitCost'];
 const PIECE_NUM_KEYS = ['length', 'width'];
-const FURNITURE_NUM_KEYS = ['width', 'height', 'depth', 'countertopWidthM'];
+const FURNITURE_NUM_KEYS = ['width', 'height', 'depth', 'depthDeduction', 'countertopWidthM'];
 
 export async function GET(req: NextRequest) {
   const denied = await requireRole(req, 'ADMIN', 'TIENDA');
   if (denied) return denied;
-  const [furniture, materials, hardware, finishProfiles, settingsRaw] = await Promise.all([
+  const [furniture, lines, materials, hardware, finishProfiles, settingsRaw] = await Promise.all([
     db.furniture.findMany({ include: furnitureInclude, orderBy: { order: 'asc' } }),
+    db.furnitureLine.findMany({ orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
     db.material.findMany({ orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
     db.hardware.findMany({ orderBy: [{ active: 'desc' }, { name: 'asc' }] }),
     db.finishProfile.findMany({ include: { bodyMaterial: true, frontMaterial: true }, orderBy: { order: 'asc' } }),
@@ -53,6 +54,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     furniture: furnitureClean,
+    lines,
     materials: materialsClean,
     hardware: hardwareClean,
     finishProfiles: finishProfiles.map((fp) => ({

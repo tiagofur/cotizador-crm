@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/server/auth';
 import fs from 'fs';
 import {
+  BackupError,
   getDbPath,
   getDbHealth,
   listDbSnapshots,
   createDbSnapshot,
   restoreDbSnapshot,
   exportDatabaseJson,
-  forceWalCheckpoint,
+  exportDbFile,
+  isValidSnapshotName,
 } from '@/lib/server/backup';
 
 export async function GET(req: NextRequest) {
@@ -20,19 +22,16 @@ export async function GET(req: NextRequest) {
 
     if (download === 'db') {
       const dbPath = getDbPath();
-      if (!fs.existsSync(dbPath)) {
+      if (!fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
         return NextResponse.json({ error: 'Archivo de base de datos no encontrado' }, { status: 404 });
       }
 
-      // Forzar checkpoint de WAL antes de leer: con WAL las últimas transacciones
-      // pueden seguir solo en el archivo -wal y el .db saldría desactualizado
-      await forceWalCheckpoint();
-
-      const fileBuffer = fs.readFileSync(dbPath);
+      // Copia consistente con VACUUM INTO (incluye transacciones recientes en WAL)
+      const fileBuffer = await exportDbFile();
       const dateStr = new Date().toISOString().split('T')[0];
       const filename = `cotizador_crm_backup_${dateStr}.db`;
 
-      return new NextResponse(fileBuffer, {
+      return new NextResponse(new Uint8Array(fileBuffer), {
         headers: {
           'Content-Type': 'application/x-sqlite3',
           'Content-Disposition': `attachment; filename="${filename}"`,
@@ -64,9 +63,10 @@ export async function GET(req: NextRequest) {
     });
   } catch (error) {
     console.error('Error en /api/backup GET:', error);
+    const status = error instanceof BackupError ? error.status : 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Error interno al consultar respaldos' },
-      { status: 500 }
+      { status }
     );
   }
 }
@@ -94,6 +94,9 @@ export async function POST(req: NextRequest) {
       if (!filename || typeof filename !== 'string') {
         return NextResponse.json({ error: 'Nombre de archivo no especificado' }, { status: 400 });
       }
+      if (!isValidSnapshotName(filename)) {
+        return NextResponse.json({ error: 'Nombre de snapshot inválido' }, { status: 400 });
+      }
 
       const result = await restoreDbSnapshot(filename);
       const health = await getDbHealth();
@@ -111,9 +114,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Acción no reconocida' }, { status: 400 });
   } catch (error) {
     console.error('Error en /api/backup POST:', error);
+    const status = error instanceof BackupError ? error.status : 500;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Error interno al procesar respaldo' },
-      { status: 500 }
+      { status }
     );
   }
 }

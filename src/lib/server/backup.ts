@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { db, applyDbPragmas } from '@/lib/db';
 
@@ -11,10 +12,22 @@ const PRISMA_SCHEMA_DIR = 'prisma';
 // Env var (absoluta) para mover la carpeta de respaldos; útil en Docker o tests
 const BACKUP_DIR_ENV = 'NAHU_BACKUP_DIR';
 
+const SQLITE_HEADER = 'SQLite format 3\u0000';
+
+export class BackupError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = 'BackupError';
+    this.status = status;
+  }
+}
+
 export function getDbPath(): string {
   const url = process.env.DATABASE_URL;
   if (typeof url === 'string' && url.startsWith('file:')) {
-    const rawPath = url.slice('file:'.length);
+    const rawPath = url.slice('file:'.length).split('?')[0];
     if (rawPath) {
       // Absoluta se usa tal cual; relativa se resuelve contra el directorio del
       // schema (prisma/), igual que hace Prisma internamente con file: URLs.
@@ -35,8 +48,8 @@ export function getBackupDir(): string {
     typeof override === 'string' && path.isAbsolute(override)
       ? path.normalize(override)
       : path.join(process.cwd(), BACKUP_DIR_REL);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(/*turbopackIgnore: true*/ dir)) {
+    fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
   }
   return dir;
 }
@@ -56,38 +69,102 @@ function formatBytes(bytes: number): string {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
-/** Fuerza un checkpoint de WAL para vaciar las páginas pendientes al archivo principal */
-export async function forceWalCheckpoint(): Promise<void> {
+/** Literal SQL entre comillas simples (para rutas en VACUUM INTO). */
+function sqlString(value: string): string {
+  if (value.includes('\0')) {
+    throw new BackupError('Ruta de respaldo inválida.', 400);
+  }
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/**
+ * Copia consistente de la base viva con VACUUM INTO: incluye lo que aún está en el WAL
+ * y no se ve afectada por escrituras concurrentes (a diferencia de copiar el archivo).
+ */
+async function vacuumInto(targetPath: string): Promise<void> {
+  if (fs.existsSync(/*turbopackIgnore: true*/ targetPath)) {
+    fs.unlinkSync(/*turbopackIgnore: true*/ targetPath);
+  }
   try {
-    await db.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE);');
-  } catch {
-    // Si falla el checkpoint directo, continuar con la copia/lectura normal
+    await db.$executeRawUnsafe(`VACUUM INTO ${sqlString(targetPath)}`);
+  } catch (error) {
+    if (fs.existsSync(/*turbopackIgnore: true*/ targetPath)) {
+      try {
+        fs.unlinkSync(/*turbopackIgnore: true*/ targetPath);
+      } catch {
+        // Ignorar si no se pudo borrar el archivo parcial
+      }
+    }
+    throw error;
   }
 }
 
-/** Crea un snapshot inmediato del archivo de base de datos */
-export async function createDbSnapshot(prefix = 'custom'): Promise<SnapshotInfo> {
+/** Nombre de snapshot seguro: solo archivo .db plano dentro de la carpeta de respaldos. */
+export function isValidSnapshotName(filename: string): boolean {
+  return (
+    typeof filename === 'string' &&
+    filename.length > 0 &&
+    path.basename(filename) === filename &&
+    !filename.includes('..') &&
+    /^[A-Za-z0-9][A-Za-z0-9_.-]*\.db$/.test(filename)
+  );
+}
+
+/** Verifica que el archivo exista, sea regular y comience con la cabecera SQLite 3. */
+export function isSqliteFile(filePath: string): boolean {
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(/*turbopackIgnore: true*/ filePath);
+  } catch {
+    return false;
+  }
+  if (!stats.isFile() || stats.size < 16) return false;
+
+  const fd = fs.openSync(/*turbopackIgnore: true*/ filePath, 'r');
+  try {
+    const buf = Buffer.alloc(16);
+    const bytesRead = fs.readSync(fd, buf, 0, 16, 0);
+    return bytesRead === 16 && buf.toString('latin1') === SQLITE_HEADER;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function timestamp(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/** Crea un snapshot inmediato y consistente de la base de datos con VACUUM INTO */
+export async function createDbSnapshot(
+  prefix = 'custom',
+  options?: { prune?: boolean }
+): Promise<SnapshotInfo> {
   const dbPath = getDbPath();
-  if (!fs.existsSync(dbPath)) {
-    throw new Error('El archivo de base de datos no existe.');
+  if (!fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+    throw new BackupError('El archivo de base de datos no existe.', 404);
   }
 
-  // Forzar checkpoint de WAL en SQLite para garantizar que todas las páginas estén en el archivo principal
-  await forceWalCheckpoint();
-
   const backupDir = getBackupDir();
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const filename = `${prefix}_${timestamp}.db`;
+  const ts = timestamp();
+  let filename = `${prefix}_${ts}.db`;
+  // Dos snapshots en el mismo segundo (p. ej. pre_restore seguido de otro) no se pisan
+  for (let i = 2; fs.existsSync(/*turbopackIgnore: true*/ path.join(backupDir, filename)); i++) {
+    filename = `${prefix}_${ts}_${i}.db`;
+  }
+  if (!isValidSnapshotName(filename)) {
+    throw new BackupError('Prefijo de snapshot inválido.', 400);
+  }
+
   const targetPath = path.join(backupDir, filename);
+  await vacuumInto(targetPath);
 
-  fs.copyFileSync(dbPath, targetPath);
+  const stats = fs.statSync(/*turbopackIgnore: true*/ targetPath);
 
-  const stats = fs.statSync(targetPath);
-
-  // Mantener solo los últimos 20 snapshots
-  cleanOldSnapshots(20);
+  // Mantener solo los últimos 20 snapshots (omitir durante restauración hasta terminar)
+  if (options?.prune !== false) {
+    cleanOldSnapshots(20);
+  }
 
   return {
     filename,
@@ -97,28 +174,54 @@ export async function createDbSnapshot(prefix = 'custom'): Promise<SnapshotInfo>
   };
 }
 
+/** Copia consistente de la base para descargarla (archivo temporal oculto que se borra al leerlo). */
+export async function exportDbFile(): Promise<Buffer> {
+  const dbPath = getDbPath();
+  if (!fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+    throw new BackupError('El archivo de base de datos no existe.', 404);
+  }
+
+  const tmpPath = path.join(
+    getBackupDir(),
+    `.download_${timestamp()}_${process.pid}_${randomBytes(4).toString('hex')}.db`
+  );
+  try {
+    await vacuumInto(tmpPath);
+    return fs.readFileSync(/*turbopackIgnore: true*/ tmpPath);
+  } finally {
+    if (fs.existsSync(/*turbopackIgnore: true*/ tmpPath)) {
+      fs.unlinkSync(/*turbopackIgnore: true*/ tmpPath);
+    }
+  }
+}
+
 /** Lista los snapshots disponibles en la carpeta de respaldos */
 export function listDbSnapshots(): SnapshotInfo[] {
   const backupDir = getBackupDir();
-  const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.db'));
+  const files = fs.readdirSync(/*turbopackIgnore: true*/ backupDir).filter((f) => isValidSnapshotName(f));
 
   return files
     .map((filename) => {
       const fullPath = path.join(backupDir, filename);
       try {
-        const stats = fs.statSync(fullPath);
+        const stats = fs.statSync(/*turbopackIgnore: true*/ fullPath);
+        if (!stats.isFile()) return null;
         return {
-          filename,
-          sizeBytes: stats.size,
-          sizeFormatted: formatBytes(stats.size),
-          createdAt: stats.mtime.toISOString(),
+          mtimeMs: stats.mtimeMs,
+          info: {
+            filename,
+            sizeBytes: stats.size,
+            sizeFormatted: formatBytes(stats.size),
+            createdAt: stats.mtime.toISOString(),
+          },
         };
       } catch {
         return null;
       }
     })
-    .filter((s): s is SnapshotInfo => s !== null)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .filter((entry): entry is { mtimeMs: number; info: SnapshotInfo } => entry !== null)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || b.info.filename.localeCompare(a.info.filename))
+    .map((entry) => entry.info);
 }
 
 /** Elimina backups viejos superando el límite */
@@ -129,7 +232,7 @@ function cleanOldSnapshots(keepCount = 20): void {
     const backupDir = getBackupDir();
     for (const snap of toDelete) {
       try {
-        fs.unlinkSync(path.join(backupDir, snap.filename));
+        fs.unlinkSync(/*turbopackIgnore: true*/ path.join(backupDir, snap.filename));
       } catch {
         // Ignorar errores al limpiar archivos viejos
       }
@@ -137,60 +240,94 @@ function cleanOldSnapshots(keepCount = 20): void {
   }
 }
 
-/** Restaura la base de datos a partir de un snapshot con respaldo preventivo previo */
+/** Reemplaza el archivo de la base de forma atómica (con Prisma desconectado). */
+async function swapDbFile(source: string): Promise<void> {
+  const dbPath = getDbPath();
+  // Cerrar las conexiones: SQLite hace checkpoint y libera el WAL antes de tocar el archivo
+  await db.$disconnect();
+  const staging = `${dbPath}.restoring`;
+  try {
+    fs.copyFileSync(/*turbopackIgnore: true*/ source, /*turbopackIgnore: true*/ staging);
+    // turbopackIgnore: ruta de datos en tiempo de ejecución; sin esto el build traza todo el proyecto
+    // (base, respaldos y .env incluidos) dentro de .next/standalone
+    for (const extra of [`${dbPath}-wal`, `${dbPath}-shm`]) {
+      if (fs.existsSync(/*turbopackIgnore: true*/ extra)) {
+        fs.unlinkSync(/*turbopackIgnore: true*/ extra);
+      }
+    }
+    // rename es atómico: nunca queda un custom.db a medio copiar
+    fs.renameSync(/*turbopackIgnore: true*/ staging, /*turbopackIgnore: true*/ dbPath);
+  } catch (error) {
+    if (fs.existsSync(/*turbopackIgnore: true*/ staging)) {
+      try {
+        fs.unlinkSync(/*turbopackIgnore: true*/ staging);
+      } catch {
+        // Ignorar errores al limpiar staging
+      }
+    }
+    throw error;
+  }
+}
+
+async function integrityOk(): Promise<boolean> {
+  const rows = await db.$queryRawUnsafe<Record<string, unknown>[]>('PRAGMA integrity_check;');
+  return rows.length === 1 && String(Object.values(rows[0])[0]).toLowerCase() === 'ok';
+}
+
+/** Restaura la base de datos a partir de un snapshot con validación de integridad y rollback automático */
 export async function restoreDbSnapshot(filename: string): Promise<{ restoredFrom: string; preBackup: string }> {
+  // 1. Solo se acepta un nombre plano seguro (bloquea path traversal y archivos ocultos)
+  if (!isValidSnapshotName(filename)) {
+    throw new BackupError(`Nombre de snapshot inválido: ${filename}`, 400);
+  }
+
   const backupDir = getBackupDir();
-
-  // 1. Solo se acepta un nombre plano de archivo: sin separadores ni ".."
-  //    (bloquea path traversal tipo ../../etc/hosts)
-  if (
-    typeof filename !== 'string' ||
-    !filename ||
-    filename.includes('/') ||
-    filename.includes('\\') ||
-    filename.includes('..') ||
-    path.basename(filename) !== filename
-  ) {
-    throw new Error(`Nombre de snapshot inválido: ${filename}`);
-  }
-
-  // 2. Debe ser uno de los archivos que este módulo lista del directorio de respaldos
-  if (!listDbSnapshots().some((snap) => snap.filename === filename)) {
-    throw new Error(`El snapshot ${filename} no existe o no está registrado en el directorio de respaldos.`);
-  }
-
-  // 3. Verificar que la ruta final resuelta quede DENTRO del directorio de respaldos
   const resolvedBackupDir = path.resolve(backupDir);
   const snapshotPath = path.resolve(resolvedBackupDir, filename);
+
+  // 2. Verificar que la ruta final resuelta quede DENTRO del directorio de respaldos
   if (!snapshotPath.startsWith(resolvedBackupDir + path.sep)) {
-    throw new Error('La ruta del snapshot sale del directorio de respaldos.');
+    throw new BackupError('La ruta del snapshot sale del directorio de respaldos.', 400);
   }
-  if (!fs.existsSync(snapshotPath)) {
-    throw new Error(`El snapshot ${filename} no existe.`);
+  if (!fs.existsSync(/*turbopackIgnore: true*/ snapshotPath)) {
+    throw new BackupError(`El snapshot ${filename} no existe.`, 404);
+  }
+  // 3. Validar cabecera SQLite antes de tocar la base viva
+  if (!isSqliteFile(snapshotPath)) {
+    throw new BackupError(`El snapshot ${filename} no es una base de datos SQLite válida.`, 400);
   }
 
-  // 4. Crear respaldo preventivo antes de sobrescribir
-  const preBackup = await createDbSnapshot('pre_restore');
+  // 4. Respaldo preventivo consistente sin podar aún (por si snapshotPath es el #20)
+  const preBackup = await createDbSnapshot('pre_restore', { prune: false });
+  const preBackupPath = path.resolve(resolvedBackupDir, preBackup.filename);
 
-  // 5. Reemplazo seguro: vaciar el WAL a disco, desconectar Prisma para liberar
-  //    el archivo, copiar el snapshot encima y borrar -wal/-shm viejos
-  const dbPath = getDbPath();
-  await forceWalCheckpoint();
-  await db.$disconnect();
+  // 5. Reemplazo atómico, verificación de integridad y re-aplicación de PRAGMAs;
+  //    si falla, regresar automáticamente al respaldo preventivo
   try {
-    fs.copyFileSync(snapshotPath, dbPath);
-
-    // 6. Eliminar archivos WAL y SHM temporales si existen para que SQLite lea limpio
-    for (const suffix of ['-wal', '-shm']) {
-      const stalePath = `${dbPath}${suffix}`;
-      if (fs.existsSync(stalePath)) fs.unlinkSync(stalePath);
-    }
-  } finally {
-    // 7. Reconectar y re-aplicar PRAGMAs: son por conexión y solo se aplicaron
-    //    al arranque del módulo; NO sobreviven al $disconnect
+    await swapDbFile(snapshotPath);
     await db.$connect();
+    if (!(await integrityOk())) {
+      throw new Error('integrity_check falló');
+    }
     await applyDbPragmas();
+  } catch (e) {
+    try {
+      await swapDbFile(preBackupPath);
+      await db.$connect();
+      await applyDbPragmas();
+    } catch (rollbackError) {
+      const reason = e instanceof Error ? e.message : String(e);
+      const rbReason = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+      throw new Error(
+        `No se pudo restaurar ${filename} (${reason}) y falló la recuperación desde ${preBackup.filename} (${rbReason}).`
+      );
+    }
+    cleanOldSnapshots(20);
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new BackupError(`No se pudo restaurar ${filename} (${reason}); la base quedó como estaba.`, 400);
   }
+
+  cleanOldSnapshots(20);
 
   return {
     restoredFrom: filename,

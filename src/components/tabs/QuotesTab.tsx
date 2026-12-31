@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TabProps } from '@/app/page';
+import { updateUrlState } from '@/lib/url-state';
 import { useAppStore, profileOf } from '@/lib/store';
 import type { ClientDTO, Finish, QuotationDTO, QuotationStatus } from '@/lib/types';
 import { COTIZACION_STATUSES, PEDIDO_STATUSES, STATUS_LABELS } from '@/lib/types';
@@ -232,10 +233,27 @@ export default function QuotesTab({ onNavigate }: TabProps) {
   const [returnTarget, setReturnTarget] = useState<QuotationDTO | null>(null);
   const [returnReason, setReturnReason] = useState('');
 
-  /* Deep-link desde Inicio, Cobros, Posventa, CRM o Cmd+K */
+  const openDetail = (qt: QuotationDTO) => {
+    setView(qt.orderCode ? 'pedidos' : 'cotizaciones');
+    setDetailId(qt.id);
+    updateUrlState({ tab: 'cotizaciones', cot: qt.orderCode ?? qt.folio, cli: null }, { replace: true });
+  };
+
+  const closeDetail = () => {
+    setDetailId(null);
+    updateUrlState({ cot: null }, { replace: true });
+  };
+
+  /* Deep-link desde URL (?cot=<folio|orderCode|id>), Inicio, Cobros, Posventa, CRM o Cmd+K */
   useEffect(() => {
     if (!openQuotationId || quotations.length === 0) return;
-    const found = quotations.find((q) => q.id === openQuotationId);
+    const key = openQuotationId.trim().toLowerCase();
+    const found = quotations.find(
+      (q) =>
+        q.id === openQuotationId ||
+        q.folio.toLowerCase() === key ||
+        (q.orderCode ? q.orderCode.toLowerCase() === key : false)
+    );
     if (!found) return;
     setView(found.orderCode ? 'pedidos' : 'cotizaciones');
     setDetailId(found.id);
@@ -675,7 +693,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       {displayMode === 'kanban' ? (
         <QuotesKanban
           quotations={kanbanFiltered}
-          onOpenDetail={(qt) => setDetailId(qt.id)}
+          onOpenDetail={openDetail}
           onStatusChange={updateStatus}
           onConvertToOrder={generateOrder}
           onDuplicate={duplicate}
@@ -726,7 +744,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
                     <TableCell>
                       <button
                         type="button"
-                        onClick={() => setDetailId(qt.id)}
+                        onClick={() => openDetail(qt)}
                         className="font-bold text-amber-700 hover:text-amber-800 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded"
                         aria-label={`Ver detalle de ${qt.folio}`}
                       >
@@ -1079,7 +1097,7 @@ export default function QuotesTab({ onNavigate }: TabProps) {
       {/* Diálogo modular de detalle */}
       <QuoteDetailDialog
         detailId={detailId}
-        onClose={() => setDetailId(null)}
+        onClose={closeDetail}
         onUpdateStatus={updateStatus}
         onGenerateOrder={generateOrder}
         orderingId={orderingId}

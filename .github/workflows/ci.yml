@@ -44,6 +44,9 @@ jobs:
       - name: Build de producción
         run: bunx next build
 
+      - name: E2E de navegación por URL
+        run: bun scripts/e2e-url-state.ts
+
       - name: E2E de seguridad y sesiones
         run: bun scripts/e2e-security.ts
 
